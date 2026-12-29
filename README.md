@@ -28,6 +28,9 @@ replaced by a native `esp_lcd` + LVGL 9 UI, and the new features below were adde
   external server needed. Includes a **spectrum scan** of the band with a list of found signals
   (click a peak to tune), signal history, memories, keyboard shortcuts and a tabbed phone layout.
   Themed `/config` (WiFi/login/timezone) and a `/mcp` helper page.
+- **Network radio** — stream MP3/AAC/HLS radio through the board's I2S DAC using
+  ESP32-audioI2S. Includes an LVGL station browser, built-in station list, persistent
+  favourites, previous/next control, HTTP play/stop, volume/mute and ICY station/title status.
 - **Serial / BLE** control (single-char protocol, incl. absolute `F<freq>` tune).
 - **Agent control via MCP** — the [`mcp/`](./mcp) server + `SKILL.md` let an agent operate the
   radio through the HTTP API.
@@ -101,6 +104,7 @@ All endpoints return the status JSON (or `{"error": …}`).
 | Endpoint | Params |
 |----------|--------|
 | `GET /api/status` | — |
+| `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `action=stop`, `action=next`, `action=prev`, `action=favorite&index=N`, `action=list&category=N`, `action=categories`, or no params for status |
 | `GET/POST /api/tune` | `freq=N` (band units: FM 10 kHz, AM/SSB kHz) |
 | `GET/POST /api/mode` | `dir=up\|down` |
 | `GET/POST /api/band` | `dir=up\|down` or `index=N` |
@@ -116,6 +120,29 @@ All endpoints return the status JSON (or `{"error": …}`).
 Sound is muted during a spectrum sweep, and other control requests get HTTP 409 until it ends.
 `/api/scan` returns the sweep JSON and `/api/screenshot` returns a picture, not the status JSON.
 
+Network-radio example (replace the IP with the radio's address):
+
+```bash
+curl 'http://atsmini.local/api/radio?action=list'
+curl 'http://atsmini.local/api/radio?action=play&index=0'
+curl 'http://atsmini.local/api/radio?action=next'
+curl 'http://atsmini.local/api/radio?action=favorite&index=0'
+curl 'http://atsmini.local/api/radio?action=stop'
+curl 'http://atsmini.local/api/radio'
+```
+
+On the device, open **Menu → Net Radio**. The home page shows the current stream;
+rotate for volume, short-press to play/stop and long-press to open categories.
+In categories, rotate and short-press to open a list; in a station list, short-press
+plays the selection (or returns home if it is already playing) and long-press toggles
+the favourite marker. Long-press in categories exits the page. The catalogue contains
+144 entries, including the original stations; favourites are stored by URL-derived ID.
+`action=categories` returns category counts and `action=list&category=N` filters the
+list (`-1` = favourites).
+
+Network playback owns GPIO3/GPIO10 and disables analog tuning, seek and scan until stopped.
+The CPU runs at 240 MHz while the network player is active.
+
 ## Agent control (MCP)
 
 See [`mcp/README.md`](./mcp/README.md). In short: run the `ats-mini` MCP server (a thin wrapper
@@ -126,4 +153,5 @@ device also serves a ready-to-paste prompt at `http://<radio-ip>/mcp`.
 
 - Forked from [esp32-si4732/ats-mini](https://github.com/esp32-si4732/ats-mini) — MIT.
 - Bundled Arduino libraries (SI4735, TFT_eSPI, NTPClient) keep their own licenses.
-- This project: MIT (see [LICENSE](./LICENSE)).
+- ESP32-audioI2S 3.4.0 — GPL-3.0.
+- This project: GPL-3.0 (see [LICENSE](./LICENSE)); linking ESP32-audioI2S requires GPL-3.0 distribution.

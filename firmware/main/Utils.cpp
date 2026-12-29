@@ -6,6 +6,7 @@
 #include "Menu.h"
 #include "Draw.h"
 #include "Ui.h"
+#include "Radio.h"
 
 // SSB patch for whole SSBRX initialization string
 #include "patch_init.h"
@@ -204,6 +205,8 @@ bool sleepOn(int x)
 
     if(sleepModeIdx == SLEEP_LIGHT)
     {
+      // Network audio cannot continue across light-sleep.
+      radioStopNow();
       // Disable WiFi
       netStop();
 

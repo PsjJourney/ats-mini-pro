@@ -16,6 +16,7 @@
 #include "Remote.h"
 #include "Ble.h"
 #include "Ui.h"
+#include "Radio.h"
 
 // Forward declarations for file-local functions (the Arduino .ino preprocessor used to
 // auto-generate these; ESP-IDF compiles this as a plain .cpp so we declare them here).
@@ -513,6 +514,7 @@ bool updateBFO(int newBFO, bool wrap)
 //
 bool updateFrequency(int newFreq, bool wrap)
 {
+  if(radioActive()) return false;
   Band *band = getCurrentBand();
 
   // Do not let new frequency exceed band limits
@@ -570,6 +572,7 @@ void showFrequencySeek(uint16_t freq)
 //
 bool doSeek(int16_t enc, int16_t enca)
 {
+  if(radioActive()) return false;
   // disable amp to avoid sound artifacts
   muteOn(MUTE_TEMP, true);
   if(seekMode() == SEEK_DEFAULT)
@@ -619,6 +622,7 @@ bool doSeek(int16_t enc, int16_t enca)
 //
 bool doTune(int16_t enc)
 {
+  if(radioActive()) return false;
   //
   // SSB tuning
   //
@@ -713,6 +717,7 @@ bool clickFreq(bool shortPress)
 
 bool processRssiSnr()
 {
+  if(radioActive()) return false;
   static uint32_t updateCounter = 0;
   bool needRedraw = false;
 
@@ -870,11 +875,17 @@ void loop()
     }
     else if(pb1st.isLongPressed)
     {
-      // Encoder is being LONG PRESSED: TOGGLE DISPLAY
-      sleepOn(!sleepOn());
-      // CPU sleep can take long time, renew the timestamps
-      elapsedSleep = elapsedCommand = currentTime = millis();
-
+      if(currentCmd == CMD_RADIO) {
+        // In the station browser, long press toggles the highlighted favourite.
+        clickHandler(currentCmd, false);
+        needRedraw = true;
+        elapsedSleep = elapsedCommand = currentTime = millis();
+      } else {
+        // Encoder is being LONG PRESSED: TOGGLE DISPLAY
+        sleepOn(!sleepOn());
+        // CPU sleep can take long time, renew the timestamps
+        elapsedSleep = elapsedCommand = currentTime = millis();
+      }
     }
     else if(pb1st.wasClicked || pb1st.wasShortPressed)
     {
@@ -903,7 +914,7 @@ void loop()
           needRedraw = true;
         }
       }
-      else if(clickHandler(currentCmd, pb1st.wasShortPressed))
+      else if(clickHandler(currentCmd, (currentCmd == CMD_RADIO) ? true : pb1st.wasShortPressed))
       {
         // Command handled, redraw screen
         needRedraw = true;
@@ -914,6 +925,7 @@ void loop()
       else if(currentCmd != CMD_NONE)
       {
         // Deactivate modal mode
+        if(currentCmd == CMD_RADIO) netRadioPageLeave();
         currentCmd = CMD_NONE;
         needRedraw = true;
       }
@@ -939,12 +951,16 @@ void loop()
     needRedraw = true;
   }
 
+  // Service the network stream before any periodic work that can block the loop.
+  radioTick();
+
   // Disable commands control
   if((currentTime - elapsedCommand) > ELAPSED_COMMAND)
   {
     // if(getCpuFrequencyMhz()!=80) setCpuFrequencyMhz(80);
-    if(currentCmd != CMD_NONE && currentCmd != CMD_SEEK && currentCmd != CMD_SCAN && currentCmd != CMD_MEMORY)
+    if(currentCmd != CMD_NONE && currentCmd != CMD_SEEK && currentCmd != CMD_SCAN && currentCmd != CMD_MEMORY && currentCmd != CMD_RADIO)
     {
+      if(currentCmd == CMD_RADIO) netRadioPageLeave();
       currentCmd = CMD_NONE;
       needRedraw = true;
     }
@@ -960,7 +976,7 @@ void loop()
     elapsedSleep = elapsedCommand = currentTime = millis();
   }
 
-  if((currentTime - elapsedRSSI) > MIN_ELAPSED_RSSI_TIME)
+  if(!radioActive() && ((currentTime - elapsedRSSI) > MIN_ELAPSED_RSSI_TIME))
   {
     needRedraw |= processRssiSnr();
     elapsedRSSI = currentTime;
@@ -969,27 +985,26 @@ void loop()
   // Periodically check received RDS information
   if((currentTime - lastRDSCheck) > RDS_CHECK_TIME)
   {
-    needRedraw |= (currentMode == FM) && (snr >= 12) && checkRds();
+    needRedraw |= !radioActive() && (currentMode == FM) && (snr >= 12) && checkRds();
     lastRDSCheck = currentTime;
   }
 
   // Periodically check schedule
-  if((currentTime - lastScheduleCheck) > SCHEDULE_CHECK_TIME)
+  if(!radioActive() && ((currentTime - lastScheduleCheck) > SCHEDULE_CHECK_TIME))
   {
     needRedraw |= identifyFrequency(currentFrequency + currentBFO / 1000, true);
     lastScheduleCheck = currentTime;
   }
 
   // Periodically synchronize time via NTP
-  if((currentTime - lastNTPCheck) > NTP_CHECK_TIME)
+  if(!radioActive() && ((currentTime - lastNTPCheck) > NTP_CHECK_TIME))
   {
     ntpSyncAsync();   // offloaded — the clock display refreshes via clockTickTime() anyway
     lastNTPCheck = currentTime;
   }
 
-  // Tick preferences time, saving changes when there has
-  // been no activity for a while
-  prefsTickTime();
+  // Flash writes can stall the stream reader; defer pending saves until playback stops.
+  if(!radioActive()) prefsTickTime();
 
   // Tick NETWORK time, connecting to WiFi if requested
   netTickTime();
@@ -1005,7 +1020,7 @@ void loop()
   if(needRedraw) background_timer = currentTime;
   if((currentTime - background_timer) > BACKGROUND_REFRESH_TIME)
   {
-    if(currentCmd == CMD_NONE) needRedraw = true;
+    if(currentCmd == CMD_NONE || currentCmd == CMD_RADIO) needRedraw = true;
     background_timer = currentTime;
   }
 

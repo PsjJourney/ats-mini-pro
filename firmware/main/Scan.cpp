@@ -208,7 +208,7 @@ bool sweepRequest(uint16_t from, uint16_t step, uint16_t count)
 // Called from loop(). Returns true after a sweep, so that the screen gets redrawn.
 bool sweepTickTime()
 {
-  if(sweepState!=SWEEP_PENDING) return(false);
+  if(sweepState!=SWEEP_PENDING || radioActive()) return(false);
   sweepState = SWEEP_RUNNING;
 
   uiScanBusy();

@@ -16,6 +16,7 @@ idf_component_register(
     "Menu.cpp"
     "Network.cpp"
     "Remote.cpp"
+    "Radio.cpp"
     "Rotary.cpp"
     "Scan.cpp"
     "Station.cpp"
@@ -31,6 +32,7 @@ idf_component_register(
     SI4735
     TFT_eSPI
     NTPClient
+    ESP32-audioI2S
     bt                  # NimBLE host headers (host/ble_gap.h) used by Ble.h
     nvs_flash           # nvs.h / nvs_flash.h used by About.cpp / Storage.cpp
     espressif__qrcode   # esp_qrcode_* API used by About.cpp

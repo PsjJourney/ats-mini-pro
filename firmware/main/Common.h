@@ -231,6 +231,9 @@ void clearStationInfo();
 bool checkRds();
 bool identifyFrequency(uint16_t freq, bool periodic = false);
 
+// Radio.cpp
+bool radioActive();
+
 // Network.cpp
 int8_t getWiFiStatus();
 char *getWiFiIPAddress();

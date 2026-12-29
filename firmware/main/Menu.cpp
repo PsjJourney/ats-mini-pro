@@ -8,6 +8,7 @@
 #include "Storage.h"
 #include "Menu.h"
 #include "Ui.h"
+#include "Radio.h"
 #include <functional>
 
 //
@@ -88,7 +89,8 @@ Band *getCurrentBand() { return(&bands[bandIdx]); }
 #define MENU_AGC_ATT      9
 #define MENU_AVC         10
 #define MENU_SOFTMUTE    11
-#define MENU_SETTINGS    12
+#define MENU_RADIO       12
+#define MENU_SETTINGS    13
 
 int8_t menuIdx = MENU_VOLUME;
 
@@ -106,6 +108,7 @@ static const char *menu[] =
   "AGC/ATTN",
   "AVC",
   "SoftMute",
+  "Net Radio",
   "Settings",
 };
 
@@ -522,12 +525,16 @@ void doSelectDigit(int16_t enc)
 void doVolume(int16_t enc)
 {
   volume = clamp_range(volume, enc, 0, 63);
-  if(!muteOn(MUTE_MAIN)) rx.setVolume(volume);
+  if(radioActive()) radioSetVolume(volume);
+  else if(!muteOn(MUTE_MAIN)) rx.setVolume(volume);
 }
 
 static void clickVolume(bool shortPress)
 {
-  if(shortPress) muteOn(MUTE_MAIN, !muteOn(MUTE_MAIN)); else currentCmd = CMD_NONE;
+  if(shortPress) {
+    if(radioActive()) radioToggleMute();
+    else muteOn(MUTE_MAIN, !muteOn(MUTE_MAIN));
+  } else currentCmd = CMD_NONE;
 }
 
 static void clickSquelch(bool shortPress)
@@ -859,6 +866,54 @@ static void doMenu(int16_t enc)
   menuIdx = wrap_range(menuIdx, enc, 0, LAST_ITEM(menu));
 }
 
+static bool netRadioAnalogMuted = false;
+static bool netRadioBrowserVisible = false;
+static bool netRadioCategoryVisible = false;
+static int netRadioCategory = 0;
+static int categoryCursor = 0;
+
+bool netRadioListMode() { return netRadioBrowserVisible; }
+bool netRadioCategoryMode() { return netRadioBrowserVisible && netRadioCategoryVisible; }
+int netRadioSelectedCategory() { return netRadioCategory - 1; }
+int netRadioCategoryCursor() { return categoryCursor; }
+
+int netRadioCategorySelection()
+{
+  return radioCategoryStationAt(netRadioSelectedCategory(), categoryCursor);
+}
+
+void netRadioShowList(bool show)
+{
+  netRadioBrowserVisible = show;
+  netRadioCategoryVisible = show;
+  if(show) {
+    netRadioCategory = 0;
+    categoryCursor = 0;
+  }
+}
+
+void netRadioPageEnter()
+{
+  netRadioShowList(false);
+  if(netRadioAnalogMuted) return;
+  // The Net Radio page is an exclusive audio mode: silence SI4732 immediately,
+  // even before the user starts a network stream.
+  muteOn(MUTE_FORCE, true);
+  netRadioAnalogMuted = true;
+}
+
+void netRadioPageLeave()
+{
+  netRadioBrowserVisible = false;
+  if(!netRadioAnalogMuted) return;
+  netRadioAnalogMuted = false;
+  // If a network stream is still running, leave the shared amplifier muted.
+  if(!radioActive()) {
+    if(muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH)) muteOn(MUTE_FORCE, true);
+    else muteOn(MUTE_FORCE, false);
+  }
+}
+
 static void clickMenu(int cmd, bool shortPress)
 {
   // No command yet
@@ -900,6 +955,78 @@ static void clickMenu(int cmd, bool shortPress)
       currentCmd = CMD_SCAN;
       clickScan(true);
       break;
+
+    case MENU_RADIO:
+      currentCmd = CMD_RADIO;
+      netRadioPageEnter();
+      if(radioActive()) {
+        const int current = radioCurrentStationIndex();
+        if(current >= 0) radioSelectStation(current);
+      }
+      break;
+  }
+}
+
+static void doRadioSelection(int16_t enc)
+{
+  if(netRadioCategoryMode()) {
+    const int count = radioCategoryCount();
+    netRadioCategory = (netRadioCategory + enc % count + count) % count;
+    categoryCursor = 0;
+    return;
+  }
+  if(netRadioListMode()) {
+    const int count = radioCategoryStationCount(netRadioSelectedCategory());
+    if(count > 0)
+      categoryCursor = (categoryCursor + enc % count + count) % count;
+    return;
+  }
+  radioSelectStation(radioSelectedStation() + enc);
+}
+
+static void clickRadio(bool shortPress)
+{
+  if(netRadioCategoryMode()) {
+    if(shortPress) {
+      netRadioCategoryVisible = false;
+      const int count = radioCategoryStationCount(netRadioSelectedCategory());
+      const int current = radioCurrentStationIndex();
+      categoryCursor = 0;
+      for(int i = 0; i < count; ++i)
+        if(radioCategoryStationAt(netRadioSelectedCategory(), i) == current)
+          categoryCursor = i;
+    }
+    // Long press leaves this screen without changing the current stream.
+    return;
+  }
+
+  if(netRadioListMode()) {
+    const int selected = netRadioCategorySelection();
+    if(selected < 0) {
+      netRadioCategoryVisible = true; // Empty category: short press returns.
+      return;
+    }
+    radioSelectStation(selected);
+    if(shortPress) {
+      if(radioCurrentStationIndex() == selected &&
+         (radioActive() || radioPlayState() == RADIO_ERROR)) {
+        netRadioShowList(false); // Already playing: one-button way back home.
+      } else {
+        radioPlayStation(selected);
+        netRadioShowList(false);
+      }
+    } else {
+      radioToggleFavorite(selected);
+    }
+    return;
+  }
+
+  const int selected = radioSelectedStation();
+  if(shortPress) {
+    if(radioActive() || radioPlayState() == RADIO_CONNECTING) radioStopRequest();
+    else radioPlayStation(selected); // STOPPED and ERROR are both retried here.
+  } else {
+    netRadioShowList(true);
   }
 }
 
@@ -976,6 +1103,10 @@ bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca)
     case CMD_SCROLL:     doScrollDir(enc);break;
     case CMD_UTCOFFSET:  doUTCOffset(scrollDirection * enc);break;
     case CMD_SQUELCH:    doSquelch(enca);break;
+    case CMD_RADIO:
+      if(netRadioListMode()) doRadioSelection(scrollDirection * enc);
+      else doVolume(scrollDirection * enc);
+      break;
     case CMD_ABOUT:      doAbout(enc);break;
     default:             return(false);
   }
@@ -996,6 +1127,10 @@ bool clickHandler(uint16_t cmd, bool shortPress)
     case CMD_SQUELCH:  clickSquelch(shortPress);break;
     case CMD_SEEK:     clickSeek(shortPress);break;
     case CMD_SCAN:     clickScan(shortPress);break;
+    case CMD_RADIO:
+      if(!shortPress && netRadioCategoryMode()) return false;
+      clickRadio(shortPress);
+      break;
     case CMD_FREQ:     return(clickFreq(shortPress));
     default:           return(false);
   }
@@ -1010,6 +1145,7 @@ bool clickHandler(uint16_t cmd, bool shortPress)
 
 void selectBand(uint8_t idx, bool drawLoadingSSB)
 {
+  if(radioActive()) return;
   // Silence click on some hardware versions
   // https://github.com/esp32-si4732/ats-mini/discussions/103
   muteOn(MUTE_TEMP, true);
@@ -1802,6 +1938,9 @@ bool uiRenderMenu()
     case CMD_SETTINGS:
       uiList("Settings", (int)ITEM_COUNT(settings), settingsIdx, [](int i){ return settings[i]; });
       return true;
+    case CMD_RADIO:
+      // Full-screen Net Radio views are rendered directly by Ui.cpp.
+      return false;
     case CMD_MODE:
       uiList(menu[MENU_MODE], getTotalModes(), currentMode, [](int i){ return bandModeDesc[i]; });
       return true;

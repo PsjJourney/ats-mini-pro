@@ -7,6 +7,7 @@
 #include "Utils.h"
 #include "Themes.h"
 #include "EIBI.h"
+#include "Radio.h"
 
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -63,6 +64,20 @@ static lv_obj_t *s_lblFreq  = nullptr;   // big frequency
 static lv_obj_t *s_lblUnit  = nullptr;   // MHz/kHz
 static lv_obj_t *s_lblStn   = nullptr;   // RDS station
 static lv_obj_t *s_lblSig   = nullptr;   // S-value + SNR (above the meter)
+
+// Network-radio full-screen views (while CMD_RADIO is active).
+static lv_obj_t *s_radioPage    = nullptr;
+static lv_obj_t *s_radioStation = nullptr;
+static lv_obj_t *s_radioStatus  = nullptr;
+static lv_obj_t *s_radioTitle   = nullptr;
+static lv_obj_t *s_radioFavorite = nullptr;
+static lv_obj_t *s_radioVol     = nullptr;
+static lv_obj_t *s_radioBar     = nullptr;
+static lv_obj_t *s_radioBarFill = nullptr;
+static lv_obj_t *s_radioHint    = nullptr;
+static lv_obj_t *s_radioListTitle = nullptr;
+static lv_obj_t *s_radioRow[UI_MENU_ROWS] = {nullptr};
+static lv_obj_t *s_radioListHint = nullptr;
 
 // Instruments: band scale, segmented S-meter and signal history share one canvas
 #define INS_Y    62                       // canvas top inside the main area
@@ -177,6 +192,14 @@ static void uiApplyTheme()
   lv_obj_set_style_text_color(s_lblUnit, g_muted, 0);
   lv_obj_set_style_text_color(s_lblStn, g_accent, 0);
   lv_obj_set_style_text_color(s_lblSig, g_muted, 0);
+  lv_obj_set_style_text_color(s_radioStation, g_accent, 0);
+  lv_obj_set_style_text_color(s_radioStatus, g_muted, 0);
+  lv_obj_set_style_text_color(s_radioTitle, g_text, 0);
+  lv_obj_set_style_text_color(s_radioHint, g_muted, 0);
+  lv_obj_set_style_text_color(s_radioFavorite, g_accent, 0);
+  lv_obj_set_style_text_color(s_radioVol, g_muted, 0);
+  lv_obj_set_style_text_color(s_radioListTitle, g_accent, 0);
+  lv_obj_set_style_text_color(s_radioListHint, g_muted, 0);
   lv_obj_set_style_text_color(s_sideTitle, g_accent, 0);
   lv_obj_set_style_text_color(s_sideValue, g_text, 0);
   lv_obj_set_style_text_color(s_lblMin, g_muted, 0);
@@ -305,6 +328,7 @@ static void buildScreen()
     s_sideRow[i] = mkLabel(s_side, &lv_font_montserrat_14, g_muted);
     lv_label_set_long_mode(s_sideRow[i], LV_LABEL_LONG_DOT);
     lv_obj_set_width(s_sideRow[i], SIDE_W - 8);
+    lv_obj_set_height(s_sideRow[i], 18);
     lv_obj_set_style_text_align(s_sideRow[i], LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_radius(s_sideRow[i], 3, 0);
     lv_obj_align(s_sideRow[i], LV_ALIGN_TOP_MID, 0, 26 + i * 21);
@@ -348,6 +372,83 @@ static void buildScreen()
   // Signal readout (S-units, RSSI, SNR), top right.
   s_lblSig = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
   lv_label_set_text(s_lblSig, "");
+
+  // Net Radio uses the whole area below the top bar. Playback home and the
+  // station browser are sibling views so neither can overlap or wrap into the other.
+  s_radioPage = lv_obj_create(scr);
+  lv_obj_remove_style_all(s_radioPage);
+  lv_obj_set_size(s_radioPage, PANEL_W, PANEL_H - TOP_H);
+  lv_obj_align(s_radioPage, LV_ALIGN_TOP_LEFT, 0, TOP_H);
+  lv_obj_set_style_bg_color(s_radioPage, g_bg, 0);
+  lv_obj_set_style_bg_opa(s_radioPage, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(s_radioPage, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
+
+  s_radioStation = mkLabel(s_radioPage, &lv_font_montserrat_20, g_accent);
+  lv_label_set_long_mode(s_radioStation, LV_LABEL_LONG_SCROLL_CIRCULAR);
+  lv_obj_set_width(s_radioStation, PANEL_W - 16);
+  lv_obj_set_height(s_radioStation, 28);
+  lv_obj_set_pos(s_radioStation, 8, 3);
+
+  s_radioStatus = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  lv_label_set_long_mode(s_radioStatus, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(s_radioStatus, 220);
+  lv_obj_set_height(s_radioStatus, 18);
+  lv_obj_set_pos(s_radioStatus, 8, 33);
+
+  s_radioFavorite = mkLabel(s_radioPage, &lv_font_montserrat_14, g_accent);
+  lv_obj_set_width(s_radioFavorite, 80);
+  lv_obj_set_height(s_radioFavorite, 18);
+  lv_obj_set_style_text_align(s_radioFavorite, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_set_pos(s_radioFavorite, PANEL_W - 88, 33);
+
+  s_radioTitle = mkLabel(s_radioPage, &lv_font_montserrat_16, g_text);
+  lv_label_set_long_mode(s_radioTitle, LV_LABEL_LONG_WRAP);
+  lv_obj_set_width(s_radioTitle, PANEL_W - 16);
+  lv_obj_set_height(s_radioTitle, 48);
+  lv_obj_set_pos(s_radioTitle, 8, 54);
+
+  s_radioVol = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  lv_obj_set_width(s_radioVol, 62);
+  lv_obj_set_pos(s_radioVol, 8, 109);
+
+  s_radioBar = lv_obj_create(s_radioPage);
+  lv_obj_remove_style_all(s_radioBar);
+  lv_obj_set_size(s_radioBar, 210, 8);
+  lv_obj_set_pos(s_radioBar, 70, 113);
+  lv_obj_set_style_bg_color(s_radioBar, g_panel, 0);
+  lv_obj_set_style_bg_opa(s_radioBar, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(s_radioBar, 4, 0);
+  s_radioBarFill = lv_obj_create(s_radioBar);
+  lv_obj_remove_style_all(s_radioBarFill);
+  lv_obj_set_size(s_radioBarFill, 0, 8);
+  lv_obj_set_style_bg_color(s_radioBarFill, g_accent, 0);
+  lv_obj_set_style_bg_opa(s_radioBarFill, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(s_radioBarFill, 4, 0);
+
+  s_radioHint = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  lv_label_set_long_mode(s_radioHint, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(s_radioHint, PANEL_W - 16);
+  lv_obj_set_height(s_radioHint, 18);
+  lv_obj_set_pos(s_radioHint, 8, 127);
+
+  s_radioListTitle = mkLabel(s_radioPage, &lv_font_montserrat_20, g_accent);
+  lv_obj_set_width(s_radioListTitle, PANEL_W - 16);
+  lv_obj_set_pos(s_radioListTitle, 8, 2);
+  for(int i = 0; i < UI_MENU_ROWS; i++) {
+    s_radioRow[i] = mkLabel(s_radioPage, &lv_font_montserrat_16, g_text);
+    lv_label_set_long_mode(s_radioRow[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_radioRow[i], PANEL_W - 24);
+    lv_obj_set_height(s_radioRow[i], 20);
+    lv_obj_set_pos(s_radioRow[i], 8, 26 + i * 20);
+    lv_obj_set_style_radius(s_radioRow[i], 3, 0);
+    lv_obj_set_style_pad_left(s_radioRow[i], 5, 0);
+  }
+  s_radioListHint = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  lv_label_set_long_mode(s_radioListHint, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(s_radioListHint, PANEL_W - 16);
+  lv_obj_set_pos(s_radioListHint, 8, 128);
+  lv_obj_add_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
 
   s_lblFreq = mkLabel(s_main, &lv_font_orbitron_54, g_text);
   lv_label_set_text(s_lblFreq, "----");
@@ -861,6 +962,51 @@ static void uiFmtFreq(char *buf, size_t n, uint32_t f)
   else                  snprintf(buf, n, "%u", (unsigned)f);
 }
 
+static void uiVfoVisible(bool visible)
+{
+  lv_obj_t *vfo[] = {s_lblMode, s_lblStn, s_lblSig, s_lblFreq, s_lblUnit,
+                     s_lblMin, s_lblMax, s_cellCap[0], s_cellCap[1], s_cellCap[2], s_cellCap[3],
+                     s_cellVal[0], s_cellVal[1], s_cellVal[2], s_cellVal[3]};
+  for(auto o : vfo) {
+    if(visible) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+  for(auto o : s_lblScale) {
+    if(visible) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+  if(s_ins) {
+    if(visible) lv_obj_clear_flag(s_ins, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(s_ins, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void uiRadioHomeVisible(bool visible)
+{
+  lv_obj_t *widgets[] = {s_radioStation, s_radioStatus, s_radioTitle, s_radioFavorite,
+                         s_radioVol, s_radioBar, s_radioHint};
+  for(auto o : widgets) {
+    if(visible) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void uiRadioListVisible(bool visible)
+{
+  lv_obj_t *widgets[] = {s_radioListTitle, s_radioListHint,
+                         s_radioRow[0], s_radioRow[1], s_radioRow[2], s_radioRow[3], s_radioRow[4]};
+  for(auto o : widgets) {
+    if(visible) lv_obj_clear_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else        lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+static void uiRadioVisible(bool visible)
+{
+  if(visible) lv_obj_clear_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
+  else        lv_obj_add_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
+}
+
 void uiTick(bool redraw)
 {
   if(!s_disp) return;
@@ -968,7 +1114,7 @@ void uiTick(bool redraw)
   }
 
   Band *band = getCurrentBand();
-  const char *bandName = band ? band->bandName : "";
+  const char *bandName = (currentCmd == CMD_RADIO || radioActive()) ? "NET" : (band ? band->bandName : "");
   const char *station = getStationName();
   if(!station) station = "";
 
@@ -995,6 +1141,94 @@ void uiTick(bool redraw)
   // ---- Sidebar appears only while a menu/setting is active ----
   bool menuActive = uiRenderMenu();   // paints the sidebar if active
 
+  // ---- Full-screen Net Radio: playback home or station browser ----
+  if(currentCmd == CMD_RADIO) {
+    const int selected = radioSelectedStation();
+    const int current = radioCurrentStationIndex();
+    const int shown = (radioPlayState() != RADIO_STOPPED && current >= 0) ? current : selected;
+    const RadioPlayState state = radioPlayState();
+    const char *name = radioStationName(shown);
+    if(!name || !*name) name = "Network Radio";
+
+    lvgl_port_lock(0);
+    s_mainW = PANEL_W;
+    lv_obj_add_flag(s_side, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_main, LV_OBJ_FLAG_HIDDEN);
+    uiVfoVisible(false);
+    uiRadioVisible(true);
+
+    if(netRadioListMode()) {
+      uiRadioHomeVisible(false);
+      uiRadioListVisible(true);
+      const bool categories = netRadioCategoryMode();
+      const int count = categories ? radioCategoryCount()
+                                   : radioCategoryStationCount(netRadioSelectedCategory());
+      const int cursor = categories ? netRadioSelectedCategory() : netRadioCategoryCursor();
+      char listTitle[64];
+      if(categories) snprintf(listTitle, sizeof(listTitle), "Categories  %d", radioStationCount());
+      else snprintf(listTitle, sizeof(listTitle), "%s  %d", radioCategoryName(netRadioSelectedCategory()), count);
+      lv_label_set_text(s_radioListTitle, listTitle);
+      const int rows = UI_MENU_ROWS;
+      const int visible = count < rows ? count : rows;
+      int start = cursor - visible / 2;
+      if(start < 0) start = 0;
+      if(start > count - visible) start = count - visible;
+      for(int i = 0; i < rows; i++) {
+        if(i >= visible) {
+          lv_obj_add_flag(s_radioRow[i], LV_OBJ_FLAG_HIDDEN);
+          continue;
+        }
+        const int position = start + i;
+        char row[112];
+        if(categories) {
+          const int stationCount = radioCategoryStationCount(position - 1);
+          snprintf(row, sizeof(row), "%s  (%d)", radioCategoryName(position - 1), stationCount);
+        } else {
+          const int index = radioCategoryStationAt(netRadioSelectedCategory(), position);
+          snprintf(row, sizeof(row), "%s%s%s", index == current ? LV_SYMBOL_PLAY " " : "  ",
+                   radioStationFavorite(index) ? "* " : "", radioStationName(index));
+        }
+        lv_label_set_text(s_radioRow[i], row);
+        const bool sel = position == cursor;
+        lv_obj_set_style_bg_color(s_radioRow[i], g_accent, 0);
+        lv_obj_set_style_bg_opa(s_radioRow[i], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_text_color(s_radioRow[i], sel ? g_bg : g_text, 0);
+      }
+      lv_label_set_text(s_radioListHint, categories
+        ? "Turn: category   Press: open   Hold: exit"
+        : "Turn: select   Press: play/back   Hold: favorite");
+    } else {
+      uiRadioListVisible(false);
+      uiRadioHomeVisible(true);
+      const char *stateText = "STOPPED";
+      lv_color_t stateColor = g_muted;
+      if(state == RADIO_CONNECTING) { stateText = "CONNECTING"; stateColor = g_accent; }
+      else if(state == RADIO_PLAYING) { stateText = "PLAYING"; stateColor = lv_color_make(74, 222, 128); }
+      else if(state == RADIO_ERROR)  { stateText = "CONNECTION FAILED"; stateColor = lv_color_make(251, 146, 60); }
+      char status[80];
+      snprintf(status, sizeof(status), "%s%s", stateText, radioMuted() ? "  MUTED" : "");
+      lv_label_set_text(s_radioStation, name);
+      lv_label_set_text(s_radioStatus, status);
+      lv_obj_set_style_text_color(s_radioStatus, stateColor, 0);
+      lv_label_set_text(s_radioFavorite, radioStationFavorite(shown) ? "*" " FAVORITE" : "");
+
+      const char *title = radioStreamTitle();
+      if(state == RADIO_CONNECTING) lv_label_set_text(s_radioTitle, "Connecting to station...");
+      else if(state == RADIO_ERROR) lv_label_set_text(s_radioTitle, "Unable to receive this stream.\nCheck WiFi or choose another station.");
+      else if(state == RADIO_PLAYING && title && *title) lv_label_set_text(s_radioTitle, title);
+      else if(state == RADIO_PLAYING) lv_label_set_text(s_radioTitle, "Live radio\nNo track information");
+      else lv_label_set_text(s_radioTitle, "Ready to listen\nPress to play the selected station");
+
+      char vol[16];
+      snprintf(vol, sizeof(vol), "VOL %02u", (unsigned)volume);
+      lv_label_set_text(s_radioVol, vol);
+      lv_obj_set_size(s_radioBarFill, (volume * 210 + 31) / 63, 8);
+      lv_label_set_text(s_radioHint, "Turn: volume   Press: play/stop   Hold: categories");
+    }
+    lvgl_port_unlock();
+    return;
+  }
+
   // Signal strength as S-units (getStrength: 1..17, 10=S9).
   int strength = getStrength(rssi);
   char sunit[16];
@@ -1018,6 +1252,9 @@ void uiTick(bool redraw)
   snprintf(vol, sizeof(vol), "%u", (unsigned)volume);
 
   lvgl_port_lock(0);
+  uiRadioVisible(false);
+  uiVfoVisible(true);
+  lv_obj_clear_flag(s_main, LV_OBJ_FLAG_HIDDEN);
   s_mainW = menuActive ? PANEL_W - MAIN_X : PANEL_W;
   if(menuActive) {
     lv_obj_clear_flag(s_side, LV_OBJ_FLAG_HIDDEN);

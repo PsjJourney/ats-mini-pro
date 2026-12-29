@@ -5,6 +5,8 @@
 #include "Menu.h"
 #include "Draw.h"
 #include "Ui.h"
+#include "Radio.h"
+#include "RadioCatalog.h"
 
 #include <WiFi.h>
 #include <WiFiMulti.h>
@@ -61,6 +63,7 @@ static const String webMemoryPage();
 static const String webConfigPage();
 static String webGetStatusJSON();
 static void webApiStatus(AsyncWebServerRequest *request);
+static void webApiRadio(AsyncWebServerRequest *request);
 static void webApiSeek(AsyncWebServerRequest *request);
 static void webApiScan(AsyncWebServerRequest *request);
 static void webApiScreenshot(AsyncWebServerRequest *request);
@@ -70,6 +73,7 @@ template<void (*handler)(AsyncWebServerRequest *)>
 static void webIdle(AsyncWebServerRequest *request)
 {
   if(sweepBusy()) request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+  else if(radioActive()) request->send(409, "application/json", "{\"error\":\"network radio is playing\"}");
   else handler(request);
 }
 static void webApiTune(AsyncWebServerRequest *request);
@@ -167,6 +171,8 @@ char *getWiFiIPAddress()
 //
 void netStop()
 {
+  // Do not tear down WiFi underneath an active stream. Light-sleep stops radio first.
+  if(radioActive()) return;
   wifi_mode_t mode = WiFi.getMode();
 
   MDNS.end();
@@ -187,6 +193,7 @@ void netStop()
 //
 void netInit(uint8_t netMode, bool showStatus)
 {
+  if(radioActive()) return;
   // Always disable WiFi first
   netStop();
 
@@ -369,6 +376,7 @@ static void webInit()
 
   // API endpoint: GET /api/status
   server.on("/api/status", HTTP_GET, webApiStatus);
+  server.on("/api/radio", HTTP_ANY, webApiRadio);
 
   // API endpoint: GET/POST /api/seek
   server.on("/api/seek", HTTP_ANY, webIdle<webApiSeek>);
@@ -379,7 +387,7 @@ static void webInit()
   server.on("/api/tune",      HTTP_ANY, webIdle<webApiTune>);
   server.on("/api/mode",      HTTP_ANY, webIdle<webApiMode>);
   server.on("/api/band",      HTTP_ANY, webIdle<webApiBand>);
-  server.on("/api/volume",    HTTP_ANY, webIdle<webApiVolume>);
+  server.on("/api/volume",    HTTP_ANY, webApiVolume);
   server.on("/api/bandwidth", HTTP_ANY, webIdle<webApiBandwidth>);
   server.on("/api/memory",    HTTP_ANY, webApiMemory);
   server.on("/api/set",       HTTP_ANY, webIdle<webApiSet>);
@@ -830,6 +838,11 @@ static String webGetStatusJSON()
   json += "\"bandMin\":" + String(band->minimumFreq) + ",";
   json += "\"bandMax\":" + String(band->maximumFreq) + ",";
   json += "\"stationName\":\"" + jsonEscape(stationNameStr) + "\",";
+  json += "\"radioActive\":" + String(radioActive() ? "true" : "false") + ",";
+  json += "\"radioMuted\":" + String(radioMuted() ? "true" : "false") + ",";
+  json += "\"radioStation\":\"" + jsonEscape(String(radioStationName())) + "\",";
+  json += "\"radioTitle\":\"" + jsonEscape(String(radioStreamTitle())) + "\",";
+  json += "\"radioUrl\":\"" + jsonEscape(String(radioLastUrl())) + "\",";
   json += "\"wifiStatus\":" + String(getWiFiStatus()) + "";
   json += "}";
 
@@ -945,6 +958,119 @@ static int webDir(AsyncWebServerRequest *request)
   return 0;
 }
 
+// GET/POST /api/radio?action=play&url=http://...  — start a network stream
+// GET/POST /api/radio?action=stop                  — return to analog radio
+// GET      /api/radio                               — network-radio status
+static void webApiRadio(AsyncWebServerRequest *request)
+{
+  String action = webParam(request, "action");
+  action.toLowerCase();
+
+  if(action == "play") {
+    if(sweepBusy()) {
+      request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+      return;
+    }
+    if(getWiFiStatus() != 2) {
+      request->send(409, "application/json", "{\"error\":\"WiFi is not connected\"}");
+      return;
+    }
+    String index = webParam(request, "index");
+    bool accepted = false;
+    if(index.length() > 0) accepted = radioPlayStation(index.toInt());
+    else {
+      String url = webParam(request, "url");
+      accepted = radioPlay(url.c_str());
+    }
+    if(!accepted) {
+      request->send(400, "application/json", "{\"error\":\"station index or http(s) url is invalid\"}");
+      return;
+    }
+    request->send(202, "application/json", webGetStatusJSON());
+    return;
+  }
+
+  if(action == "stop") {
+    radioStopRequest();
+    request->send(202, "application/json", webGetStatusJSON());
+    return;
+  }
+
+  if(action == "next" || action == "prev") {
+    if(getWiFiStatus() != 2) {
+      request->send(409, "application/json", "{\"error\":\"WiFi is not connected\"}");
+      return;
+    }
+    radioCycleStation(action == "next" ? 1 : -1);
+    request->send(202, "application/json", webGetStatusJSON());
+    return;
+  }
+
+  if(action == "favorite") {
+    String index = webParam(request, "index");
+    if(index.length() == 0) {
+      request->send(400, "application/json", "{\"error\":\"missing station index\"}");
+      return;
+    }
+    radioToggleFavorite(index.toInt());
+    request->send(200, "application/json", webGetStatusJSON());
+    return;
+  }
+
+  if(action == "categories") {
+    String json = "[";
+    for(int c = -1; c < RADIO_GROUP_COUNT; ++c) {
+      if(c != -1) json += ",";
+      json += "{\"index\":" + String(c) +
+              ",\"name\":\"" + jsonEscape(String(radioCategoryName(c))) + "\"" +
+              ",\"count\":" + String(radioCategoryStationCount(c)) + "}";
+    }
+    json += "]";
+    request->send(200, "application/json", json);
+    return;
+  }
+
+  if(action == "list") {
+    String category = webParam(request, "category");
+    String json = "[";
+    int emitted = 0;
+    for(int i = 0; i < radioStationCount(); i++) {
+      if(category.length()) {
+        const int c = category.toInt();
+        if(c < -1 || c >= RADIO_GROUP_COUNT ||
+           (c == -1 ? !radioStationFavorite(i) : radioCatalog[i].group != c)) continue;
+      }
+      if(emitted++) json += ",";
+      json += "{\"index\":" + String(i) +
+              ",\"name\":\"" + jsonEscape(String(radioStationName(i))) + "\"" +
+              ",\"url\":\"" + jsonEscape(String(radioStationUrl(i))) + "\"" +
+              ",\"group\":" + String(radioCatalog[i].group) +
+              ",\"favorite\":" + (radioStationFavorite(i) ? "true" : "false") +
+              ",\"selected\":" + (radioSelectedStation() == i ? "true" : "false") +
+              ",\"playing\":" + (radioActive() && radioCurrentStationIndex() == i ? "true" : "false") + "}";
+    }
+    json += "]";
+    request->send(200, "application/json", json);
+    return;
+  }
+
+  if(action.length() != 0) {
+    request->send(400, "application/json", "{\"error\":\"action must be play|stop|next|prev|favorite|list|categories\"}");
+    return;
+  }
+
+  String json = String("{\"radioActive\":") + (radioActive() ? "true" : "false") +
+                ",\"radioMuted\":" + (radioMuted() ? "true" : "false") +
+                ",\"radioStation\":\"" + jsonEscape(String(radioStationName())) + "\"" +
+                ",\"radioTitle\":\"" + jsonEscape(String(radioStreamTitle())) + "\"" +
+                ",\"radioUrl\":\"" + jsonEscape(String(radioLastUrl())) + "\"" +
+                ",\"selectedStation\":" + String(radioSelectedStation()) +
+                ",\"stationCount\":" + String(radioStationCount()) +
+                ",\"volume\":" + String(volume) +
+                ",\"playState\":" + String((int)radioPlayState()) + "}";
+  request->send(200, "application/json", json);
+}
+
 // GET/POST /api/tune?freq=N  — absolute frequency (band units: 10kHz FM, kHz AM/SSB)
 static void webApiTune(AsyncWebServerRequest *request)
 {
@@ -998,9 +1124,10 @@ static void webApiVolume(AsyncWebServerRequest *request)
   if(lvl.length() > 0) {
     int target = lvl.toInt();
     if(target < 0) target = 0; else if(target > 63) target = 63;
-    // doVolume() is relative + clamps; step toward the target.
-    for(int guard = 0; volume != target && guard < 64; guard++)
-      doVolume(volume < target ? 1 : -1);
+    // Network playback accepts one absolute command; stepping would flood its queue.
+    volume = (uint8_t)target;
+    if(radioActive()) radioSetVolume(volume);
+    else if(!muteOn(MUTE_MAIN)) rx.setVolume(volume);
   } else {
     int d = webDir(request);
     if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down or level=N\"}"); return; }
