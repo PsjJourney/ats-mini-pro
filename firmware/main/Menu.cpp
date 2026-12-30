@@ -96,20 +96,20 @@ int8_t menuIdx = MENU_VOLUME;
 
 static const char *menu[] =
 {
-  "Mode",
-  "Band",
-  "Volume",
-  "Step",
-  "Seek",
-  "Scan",
-  "Memory",
-  "Squelch",
-  "Bandwidth",
-  "AGC/ATTN",
+  "模式",
+  "波段",
+  "音量",
+  "步进",
+  "搜索",
+  "扫描",
+  "存储",
+  "静噪",
+  "带宽",
+  "AGC/衰减",
   "AVC",
-  "SoftMute",
-  "Net Radio",
-  "Settings",
+  "软静音",
+  "网络电台",
+  "设置",
 };
 
 //
@@ -138,22 +138,22 @@ int8_t settingsIdx = MENU_BRIGHTNESS;
 
 static const char *settings[] =
 {
-  "Brightness",
-  "Calibration",
+  "亮度",
+  "校准",
   "RDS",
-  "UTC Offset",
-  "FM Region",
-  "Theme",
-  "UI Layout",
-  "Zoom Menu",
-  "Scroll Dir.",
-  "Sleep",
-  "Sleep Mode",
-  "Load EiBi",
-  "USB Port",
-  "Bluetooth",
+  "时区",
+  "FM 制式",
+  "主题",
+  "界面布局",
+  "放大菜单",
+  "滚动方向",
+  "休眠",
+  "休眠模式",
+  "加载 EiBi",
+  "USB 端口",
+  "蓝牙",
   "Wi-Fi",
-  "About",
+  "关于",
 };
 
 //
@@ -161,9 +161,9 @@ static const char *settings[] =
 //
 const FMRegion fmRegions[] = {
   // 50uS de-emphasis
-  { 0x1, "EU/JP/AU" },
+  { 0x1, "欧/日/澳" },
   // 75uS de-emphasis
-  { 0x2, "US" },
+  { 0x2, "美" },
 };
 
 int getTotalFmRegions() { return(ITEM_COUNT(fmRegions)); }
@@ -197,10 +197,10 @@ static const RDSMode rdsMode[] =
   { RDS_PS | RDS_CT, "PS+CT" },
   { RDS_PS | RDS_PI, "PS+PI" },
   { RDS_PS | RDS_PI | RDS_CT, "PS+PI+CT" },
-  { RDS_PS | RDS_PI | RDS_RT | RDS_PT, "ALL-CT (EU)" },
-  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_RBDS, "ALL-CT (US)" },
-  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_CT, "ALL (EU)" },
-  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_CT | RDS_RBDS, "ALL (US)" },
+  { RDS_PS | RDS_PI | RDS_RT | RDS_PT, "全部-CT(欧)" },
+  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_RBDS, "全部-CT(美)" },
+  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_CT, "全部(欧)" },
+  { RDS_PS | RDS_PI | RDS_RT | RDS_PT | RDS_CT | RDS_RBDS, "全部(美)" },
 };
 
 uint8_t getRDSMode() { return(rdsMode[rdsModeIdx].mode); }
@@ -211,7 +211,7 @@ uint8_t getRDSMode() { return(rdsMode[rdsModeIdx].mode); }
 
 uint8_t sleepModeIdx = SLEEP_LOCKED;
 static const char *sleepModeDesc[] =
-{ "Locked", "Unlocked", "CPU Sleep" };
+{ "锁定", "解锁", "CPU 休眠" };
 
 //
 // UTC Offset Menu
@@ -271,7 +271,7 @@ int getTotalUTCOffsets() { return(ITEM_COUNT(utcOffsets)); }
 //
 uint8_t uiLayoutIdx = 0;
 static const char *uiLayoutDesc[] =
-{ "Default", "S-Meter" };
+{ "默认", "S 表" };
 
 //
 // USB Port Mode Menu
@@ -279,7 +279,7 @@ static const char *uiLayoutDesc[] =
 
 uint8_t usbModeIdx = USB_OFF;
 static const char *usbModeDesc[] =
-{ "Off", "Ad hoc" };
+{ "关闭", "自定义" };
 
 int getTotalUSBModes() { return(ITEM_COUNT(usbModeDesc)); }
 
@@ -289,7 +289,7 @@ int getTotalUSBModes() { return(ITEM_COUNT(usbModeDesc)); }
 
 uint8_t bleModeIdx = BLE_OFF;
 static const char *bleModeDesc[] =
-{ "Off", "Ad hoc" };
+{ "关闭", "自定义" };
 
 int getTotalBleModes() { return(ITEM_COUNT(bleModeDesc)); }
 
@@ -299,7 +299,7 @@ int getTotalBleModes() { return(ITEM_COUNT(bleModeDesc)); }
 
 uint8_t wifiModeIdx = NET_OFF;
 static const char *wifiModeDesc[] =
-{ "Off", "AP Only", "AP+Connect", "Connect", "Sync Only" };
+{ "关闭", "仅热点", "热点+连接", "连接", "仅校时" };
 
 //
 // Step Menu
@@ -403,7 +403,7 @@ static uint8_t getMaxFreqInputPos()
 
 static const Bandwidth fmBandwidths[] =
 {
-  { 0, "Auto" }, // Automatic - default
+  { 0, "自动" }, // Automatic - default
   { 1, "110k" }, // Force wide (110 kHz) channel filter.
   { 2, "84k"  },
   { 3, "60k"  },
@@ -1933,10 +1933,10 @@ bool uiRenderMenu()
   {
     // ---------- Family A: scrollable lists ----------
     case CMD_MENU:
-      uiList("Menu", (int)ITEM_COUNT(menu), menuIdx, [](int i){ return menu[i]; });
+      uiList("菜单", (int)ITEM_COUNT(menu), menuIdx, [](int i){ return menu[i]; });
       return true;
     case CMD_SETTINGS:
-      uiList("Settings", (int)ITEM_COUNT(settings), settingsIdx, [](int i){ return settings[i]; });
+      uiList("设置", (int)ITEM_COUNT(settings), settingsIdx, [](int i){ return settings[i]; });
       return true;
     case CMD_RADIO:
       // Full-screen Net Radio views are rendered directly by Ui.cpp.
@@ -1983,7 +1983,7 @@ bool uiRenderMenu()
       uiList(settings[MENU_WIFIMODE], (int)ITEM_COUNT(wifiModeDesc), wifiModeIdx, [](int i){ return wifiModeDesc[i]; });
       return true;
     case CMD_MEMORY:
-      uiList("Memory", getTotalMemories(), memoryIdx, [](int i) -> const char * {
+      uiList("存储", getTotalMemories(), memoryIdx, [](int i) -> const char * {
         static char mb[7][32]; static int k = 0; char *b = mb[k = (k + 1) % 7];
         if(memories[i].freq == 0) { snprintf(b, 32, "%02d  - - -", i + 1); }
         else if(memories[i].name[0]) { snprintf(b, 32, "%02d  %.9s", i + 1, memories[i].name); }
@@ -1999,7 +1999,7 @@ bool uiRenderMenu()
       else { snprintf(v, sizeof v, "%d", agcNdx); uiMenuValue(menu[MENU_AGC_ATT], v); }
       return true;
     case CMD_SQUELCH:
-      if(currentSquelch == 0) uiMenuValue(menu[MENU_SQUELCH], "Off");
+      if(currentSquelch == 0) uiMenuValue(menu[MENU_SQUELCH], "关闭");
       else { snprintf(v, sizeof v, "%d", currentSquelch); uiMenuValue(menu[MENU_SQUELCH], v); }
       return true;
     case CMD_SOFTMUTE: snprintf(v, sizeof v, "%d", softMuteMaxAttIdx); uiMenuValue(menu[MENU_SOFTMUTE], v); return true;
@@ -2009,19 +2009,19 @@ bool uiRenderMenu()
       return true;
     case CMD_CAL:
       if(ssb) { Band *b = getCurrentBand(); snprintf(v, sizeof v, "%d Hz", currentMode == USB ? b->usbCal : b->lsbCal); uiMenuValue(settings[MENU_CALIBRATION], v); }
-      else uiMenuValue(settings[MENU_CALIBRATION], "SSB only");
+      else uiMenuValue(settings[MENU_CALIBRATION], "仅 SSB");
       return true;
     case CMD_BRT:      snprintf(v, sizeof v, "%d", currentBrt); uiMenuValue(settings[MENU_BRIGHTNESS], v); return true;
     case CMD_SLEEP:
-      if(currentSleep == 0) uiMenuValue(settings[MENU_SLEEP], "Off");
+      if(currentSleep == 0) uiMenuValue(settings[MENU_SLEEP], "关闭");
       else { snprintf(v, sizeof v, "%d s", currentSleep); uiMenuValue(settings[MENU_SLEEP], v); }
       return true;
-    case CMD_ZOOM:     uiMenuValue(settings[MENU_ZOOM], zoomMenu ? "On" : "Off"); return true;
-    case CMD_SCROLL:   uiMenuValue(settings[MENU_SCROLL], scrollDirection > 0 ? "Down" : "Up"); return true;
+    case CMD_ZOOM:     uiMenuValue(settings[MENU_ZOOM], zoomMenu ? "开" : "关闭"); return true;
+    case CMD_SCROLL:   uiMenuValue(settings[MENU_SCROLL], scrollDirection > 0 ? "向下" : "向上"); return true;
 
     // ---------- Special ----------
-    case CMD_SEEK:     uiMenuValue(menu[MENU_SEEK], "Seeking..."); return true;
-    case CMD_SCAN:     uiMenuValue(menu[MENU_SCAN], "Scanning..."); return true;
+    case CMD_SEEK:     uiMenuValue(menu[MENU_SEEK], "搜索中..."); return true;
+    case CMD_SCAN:     uiMenuValue(menu[MENU_SCAN], "扫描中..."); return true;
     case CMD_ABOUT: {
       char ab[80];
       const char *ip = getWiFiIPAddress();
@@ -2029,7 +2029,7 @@ bool uiRenderMenu()
         snprintf(ab, sizeof(ab), "%s Pro\nv%d.%02d\n%s", RECEIVER_NAME, VER_APP / 100, VER_APP % 100, ip);
       else
         snprintf(ab, sizeof(ab), "%s Pro\nv%d.%02d\nLVGL", RECEIVER_NAME, VER_APP / 100, VER_APP % 100);
-      uiMenuValue("About", ab);
+      uiMenuValue("关于", ab);
       return true;
     }
 

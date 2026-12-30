@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ATS Mini — Agent (MCP) Control</title>
+    <title>ATS Mini — 智能体（MCP）控制</title>
     <link rel="stylesheet" href="/style.css">
     <style>
         .mcp-wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
@@ -32,29 +32,26 @@
 </head>
 <body>
     <div class="mcp-wrap">
-        <h1>Agent Control &middot; MCP</h1>
-        <p style="text-align:center">Let an AI agent (Claude Code, OpenAI Codex, …) drive this
-            receiver through the <strong>ats-mini</strong> MCP server, which wraps this device's
-            HTTP API. The skill file below teaches the agent how.</p>
+        <h1>智能体控制 &middot; MCP</h1>
+        <p style="text-align:center">让 AI 智能体（Claude Code、OpenAI Codex 等）通过封装本设备 HTTP API 的 <strong>ats-mini</strong> MCP 服务来控制收音机。下方的技能文件用于指导智能体使用。</p>
 
-        <h2>1 &middot; Paste this into your agent</h2>
+        <h2>1 &middot; 将以下内容粘贴给智能体</h2>
         <div class="mcp-card">
             <pre class="mcp-code" id="prompt"></pre>
-            <button class="mcp-btn" onclick="copyPrompt(this)">Copy prompt</button>
-            <a class="mcp-btn ghost" id="skill-link" href="/SKILL.md" target="_blank">Open SKILL.md</a>
+            <button class="mcp-btn" onclick="copyPrompt(this)">复制提示词</button>
+            <a class="mcp-btn ghost" id="skill-link" href="/SKILL.md" target="_blank">打开 SKILL.md</a>
         </div>
 
-        <h2>2 &middot; One-time setup of the MCP server</h2>
+        <h2>2 &middot; 一次性配置 MCP 服务</h2>
         <div class="mcp-card">
-            <p>Get <code class="inline">ats-mini-mcp</code> (server.py + SKILL.md + README) and register it.
-               For Claude Code:</p>
+            <p>获取 <code class="inline">ats-mini-mcp</code>（server.py + SKILL.md + README）并注册。以 Claude Code 为例：</p>
             <pre class="mcp-code" id="setup"></pre>
         </div>
 
         <div class="mcp-links">
-            <a href="/">&larr; Radio</a>
+            <a href="/">&larr; 收音机</a>
             <a href="/SKILL.md" target="_blank">SKILL.md</a>
-            <a href="/config">Network setup</a>
+            <a href="/config">网络设置</a>
         </div>
     </div>
 
@@ -64,16 +61,16 @@
         const skillUrl = `${window.location.protocol}//${host}/SKILL.md`;
 
         document.getElementById('prompt').textContent =
-`You can control my physical ATS-Mini Pro radio receiver through the "ats-mini" MCP server.
-Read the skill instructions at ${skillUrl} and follow them.
-The receiver is reachable at ${ip} (set ATS_MINI_HOST=${ip} for the MCP server).
-Start by calling get_status, then help me tune / seek / set volume / manage memories.`;
+`你可以通过 "ats-mini" MCP 服务控制我的实体 ATS-Mini Pro 收音机。
+请阅读 ${skillUrl} 中的技能说明并遵照执行。
+收音机地址为 ${ip}（MCP 服务请设置 ATS_MINI_HOST=${ip}）。
+先调用 get_status，然后帮我调谐 / 搜索 / 设置音量 / 管理存储。`;
 
         document.getElementById('setup').textContent =
-`# install the server (see the README in ats-mini-mcp/)
+`# 安装服务（参见 ats-mini-mcp/ 中的 README）
 pip install mcp requests
 
-# register with Claude Code (adjust the paths):
+# 注册到 Claude Code（请调整路径）：
 claude mcp add ats-mini --env ATS_MINI_HOST=${ip} -- \\
   python /path/to/ats-mini-mcp/server.py
 
@@ -81,7 +78,7 @@ claude mcp add ats-mini --env ATS_MINI_HOST=${ip} -- \\
 
         function flash(btn) {
             const t = btn.textContent;
-            btn.textContent = 'Copied!';
+            btn.textContent = '已复制！';
             setTimeout(() => { btn.textContent = t; }, 1500);
         }
         function fallbackCopy(text, btn) {
@@ -97,7 +94,7 @@ claude mcp add ats-mini --env ATS_MINI_HOST=${ip} -- \\
             try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
             document.body.removeChild(ta);
             if (ok) flash(btn);
-            else alert('Copy not supported — select the text manually.');
+            else alert('不支持自动复制 —— 请手动选中文本复制。');
         }
         function copyPrompt(btn) {
             const text = document.getElementById('prompt').textContent;

@@ -25,6 +25,9 @@
 // 54px in the full-width VFO; the smaller 34px when a menu shrinks the main area.
 extern "C" const lv_font_t lv_font_orbitron_54;
 extern "C" const lv_font_t lv_font_orbitron_34;
+extern "C" const lv_font_t lv_font_cn_14;
+extern "C" const lv_font_t lv_font_cn_16;
+extern "C" const lv_font_t lv_font_cn_20;
 
 static const char *TAG = "ui";
 
@@ -300,11 +303,11 @@ static void buildScreen()
   lv_obj_set_style_bg_color(s_topbar, g_panel, 0);
   lv_obj_set_style_bg_opa(s_topbar, LV_OPA_COVER, 0);
 
-  s_lblBand = mkLabel(s_topbar, &lv_font_montserrat_16, g_accent);
+  s_lblBand = mkLabel(s_topbar, &lv_font_cn_16, g_accent);
   lv_obj_align(s_lblBand, LV_ALIGN_LEFT_MID, 6, 0);
-  s_lblClock = mkLabel(s_topbar, &lv_font_montserrat_16, g_text);
+  s_lblClock = mkLabel(s_topbar, &lv_font_cn_16, g_text);
   lv_obj_align(s_lblClock, LV_ALIGN_CENTER, 0, 0);
-  s_lblStat = mkLabel(s_topbar, &lv_font_montserrat_16, g_muted);
+  s_lblStat = mkLabel(s_topbar, &lv_font_cn_16, g_muted);
   lv_obj_align(s_lblStat, LV_ALIGN_RIGHT_MID, -6, 0);
 
   // --- Left sidebar (appears only while a menu/setting is active) ---
@@ -319,13 +322,13 @@ static void buildScreen()
   lv_obj_set_style_border_color(s_side, g_accent, 0);
   lv_obj_add_flag(s_side, LV_OBJ_FLAG_HIDDEN);   // hidden in VFO mode
 
-  s_sideTitle = mkLabel(s_side, &lv_font_montserrat_16, g_accent);
+  s_sideTitle = mkLabel(s_side, &lv_font_cn_16, g_accent);
   lv_obj_set_width(s_sideTitle, SIDE_W - 6);
   lv_obj_set_style_text_align(s_sideTitle, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(s_sideTitle, LV_ALIGN_TOP_MID, 0, 4);
 
   for(int i = 0; i < MENU_ROWS; i++) {
-    s_sideRow[i] = mkLabel(s_side, &lv_font_montserrat_14, g_muted);
+    s_sideRow[i] = mkLabel(s_side, &lv_font_cn_14, g_muted);
     lv_label_set_long_mode(s_sideRow[i], LV_LABEL_LONG_DOT);
     lv_obj_set_width(s_sideRow[i], SIDE_W - 8);
     lv_obj_set_height(s_sideRow[i], 18);
@@ -334,7 +337,7 @@ static void buildScreen()
     lv_obj_align(s_sideRow[i], LV_ALIGN_TOP_MID, 0, 26 + i * 21);
   }
 
-  s_sideValue = mkLabel(s_side, &lv_font_montserrat_20, g_text);
+  s_sideValue = mkLabel(s_side, &lv_font_cn_20, g_text);
   lv_label_set_long_mode(s_sideValue, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_sideValue, SIDE_W - 10);
   lv_obj_set_style_text_align(s_sideValue, LV_TEXT_ALIGN_CENTER, 0);
@@ -357,7 +360,7 @@ static void buildScreen()
     lv_canvas_fill_bg(s_ins, g_bg, LV_OPA_COVER);
   }
 
-  s_lblMode = mkLabel(s_main, &lv_font_montserrat_16, g_bg);
+  s_lblMode = mkLabel(s_main, &lv_font_cn_16, g_bg);
   lv_obj_set_style_bg_color(s_lblMode, g_accent, 0);
   lv_obj_set_style_bg_opa(s_lblMode, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(s_lblMode, 4, 0);
@@ -365,12 +368,12 @@ static void buildScreen()
   lv_label_set_text(s_lblMode, "FM");
   lv_obj_set_pos(s_lblMode, 2, 1);
 
-  s_lblStn = mkLabel(s_main, &lv_font_montserrat_16, g_accent);
+  s_lblStn = mkLabel(s_main, &lv_font_cn_16, g_accent);
   lv_label_set_long_mode(s_lblStn, LV_LABEL_LONG_DOT);
   lv_label_set_text(s_lblStn, "");
 
   // Signal readout (S-units, RSSI, SNR), top right.
-  s_lblSig = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+  s_lblSig = mkLabel(s_main, &lv_font_cn_14, g_muted);
   lv_label_set_text(s_lblSig, "");
 
   // Net Radio uses the whole area below the top bar. Playback home and the
@@ -384,31 +387,31 @@ static void buildScreen()
   lv_obj_clear_flag(s_radioPage, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
 
-  s_radioStation = mkLabel(s_radioPage, &lv_font_montserrat_20, g_accent);
+  s_radioStation = mkLabel(s_radioPage, &lv_font_cn_20, g_accent);
   lv_label_set_long_mode(s_radioStation, LV_LABEL_LONG_SCROLL_CIRCULAR);
   lv_obj_set_width(s_radioStation, PANEL_W - 16);
   lv_obj_set_height(s_radioStation, 28);
   lv_obj_set_pos(s_radioStation, 8, 3);
 
-  s_radioStatus = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  s_radioStatus = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
   lv_label_set_long_mode(s_radioStatus, LV_LABEL_LONG_CLIP);
   lv_obj_set_width(s_radioStatus, 220);
   lv_obj_set_height(s_radioStatus, 18);
   lv_obj_set_pos(s_radioStatus, 8, 33);
 
-  s_radioFavorite = mkLabel(s_radioPage, &lv_font_montserrat_14, g_accent);
+  s_radioFavorite = mkLabel(s_radioPage, &lv_font_cn_14, g_accent);
   lv_obj_set_width(s_radioFavorite, 80);
   lv_obj_set_height(s_radioFavorite, 18);
   lv_obj_set_style_text_align(s_radioFavorite, LV_TEXT_ALIGN_RIGHT, 0);
   lv_obj_set_pos(s_radioFavorite, PANEL_W - 88, 33);
 
-  s_radioTitle = mkLabel(s_radioPage, &lv_font_montserrat_16, g_text);
+  s_radioTitle = mkLabel(s_radioPage, &lv_font_cn_16, g_text);
   lv_label_set_long_mode(s_radioTitle, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(s_radioTitle, PANEL_W - 16);
   lv_obj_set_height(s_radioTitle, 48);
   lv_obj_set_pos(s_radioTitle, 8, 54);
 
-  s_radioVol = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  s_radioVol = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
   lv_obj_set_width(s_radioVol, 62);
   lv_obj_set_pos(s_radioVol, 8, 109);
 
@@ -426,17 +429,17 @@ static void buildScreen()
   lv_obj_set_style_bg_opa(s_radioBarFill, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(s_radioBarFill, 4, 0);
 
-  s_radioHint = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  s_radioHint = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
   lv_label_set_long_mode(s_radioHint, LV_LABEL_LONG_CLIP);
   lv_obj_set_width(s_radioHint, PANEL_W - 16);
   lv_obj_set_height(s_radioHint, 18);
   lv_obj_set_pos(s_radioHint, 8, 127);
 
-  s_radioListTitle = mkLabel(s_radioPage, &lv_font_montserrat_20, g_accent);
+  s_radioListTitle = mkLabel(s_radioPage, &lv_font_cn_20, g_accent);
   lv_obj_set_width(s_radioListTitle, PANEL_W - 16);
   lv_obj_set_pos(s_radioListTitle, 8, 2);
   for(int i = 0; i < UI_MENU_ROWS; i++) {
-    s_radioRow[i] = mkLabel(s_radioPage, &lv_font_montserrat_16, g_text);
+    s_radioRow[i] = mkLabel(s_radioPage, &lv_font_cn_16, g_text);
     lv_label_set_long_mode(s_radioRow[i], LV_LABEL_LONG_DOT);
     lv_obj_set_width(s_radioRow[i], PANEL_W - 24);
     lv_obj_set_height(s_radioRow[i], 20);
@@ -444,7 +447,7 @@ static void buildScreen()
     lv_obj_set_style_radius(s_radioRow[i], 3, 0);
     lv_obj_set_style_pad_left(s_radioRow[i], 5, 0);
   }
-  s_radioListHint = mkLabel(s_radioPage, &lv_font_montserrat_14, g_muted);
+  s_radioListHint = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
   lv_label_set_long_mode(s_radioListHint, LV_LABEL_LONG_CLIP);
   lv_obj_set_width(s_radioListHint, PANEL_W - 16);
   lv_obj_set_pos(s_radioListHint, 8, 128);
@@ -453,22 +456,22 @@ static void buildScreen()
   s_lblFreq = mkLabel(s_main, &lv_font_orbitron_54, g_text);
   lv_label_set_text(s_lblFreq, "----");
 
-  s_lblUnit = mkLabel(s_main, &lv_font_montserrat_16, g_muted);
+  s_lblUnit = mkLabel(s_main, &lv_font_cn_16, g_muted);
   lv_label_set_text(s_lblUnit, "MHz");
 
-  s_lblMin = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+  s_lblMin = mkLabel(s_main, &lv_font_cn_14, g_muted);
   lv_label_set_text(s_lblMin, "");
-  s_lblMax = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+  s_lblMax = mkLabel(s_main, &lv_font_cn_14, g_muted);
   lv_label_set_text(s_lblMax, "");
   for(int i = 0; i < 8; i++) {
-    s_lblScale[i] = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+    s_lblScale[i] = mkLabel(s_main, &lv_font_cn_14, g_muted);
     lv_label_set_text(s_lblScale[i], SCALE_TXT[i]);
   }
 
-  static const char *const caps[CELLS] = {"STEP", "BW", "AGC", "VOL"};
+  static const char *const caps[CELLS] = {"步进", "带宽", "AGC", "音量"};
   for(int i = 0; i < CELLS; i++) {
-    s_cellCap[i] = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
-    s_cellVal[i] = mkLabel(s_main, &lv_font_montserrat_14, g_text);
+    s_cellCap[i] = mkLabel(s_main, &lv_font_cn_14, g_muted);
+    s_cellVal[i] = mkLabel(s_main, &lv_font_cn_14, g_text);
     lv_obj_t *pair[2] = { s_cellCap[i], s_cellVal[i] };
     for(auto o : pair) {
       lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
@@ -492,7 +495,7 @@ static void buildScreen()
     lv_canvas_fill_bg(s_scope, g_bg, LV_OPA_COVER);
     lv_obj_add_flag(s_scope, LV_OBJ_FLAG_HIDDEN);
 
-    s_scopeC = mkLabel(scr, &lv_font_montserrat_20, g_text);
+    s_scopeC = mkLabel(scr, &lv_font_cn_20, g_text);
     lv_label_set_text(s_scopeC, "");   // mkLabel defaults to "Text" — start blank
     lv_obj_set_style_bg_color(s_scopeC, g_panel, 0);   // chip for readability over the spectrum
     lv_obj_set_style_bg_opa(s_scopeC, LV_OPA_80, 0);
@@ -500,11 +503,11 @@ static void buildScreen()
     lv_obj_set_style_pad_hor(s_scopeC, 5, 0);
     lv_obj_align(s_scopeC, LV_ALIGN_TOP_MID, 0, TOP_H + 1);
     lv_obj_add_flag(s_scopeC, LV_OBJ_FLAG_HIDDEN);
-    s_scopeL = mkLabel(scr, &lv_font_montserrat_14, g_muted);
+    s_scopeL = mkLabel(scr, &lv_font_cn_14, g_muted);
     lv_label_set_text(s_scopeL, "");
     lv_obj_align(s_scopeL, LV_ALIGN_BOTTOM_LEFT, 3, -2);
     lv_obj_add_flag(s_scopeL, LV_OBJ_FLAG_HIDDEN);
-    s_scopeR = mkLabel(scr, &lv_font_montserrat_14, g_muted);
+    s_scopeR = mkLabel(scr, &lv_font_cn_14, g_muted);
     lv_label_set_text(s_scopeR, "");
     lv_obj_align(s_scopeR, LV_ALIGN_BOTTOM_RIGHT, -3, -2);
     lv_obj_add_flag(s_scopeR, LV_OBJ_FLAG_HIDDEN);
@@ -518,12 +521,12 @@ static void buildScreen()
     lv_obj_set_pos(s_scopeCur, SCOPE_W / 2, TOP_H);
     lv_obj_add_flag(s_scopeCur, LV_OBJ_FLAG_HIDDEN);
 
-    s_scopeBusy = mkLabel(scr, &lv_font_montserrat_20, g_bg);
+    s_scopeBusy = mkLabel(scr, &lv_font_cn_20, g_bg);
     lv_obj_set_style_bg_color(s_scopeBusy, g_accent, 0);
     lv_obj_set_style_bg_opa(s_scopeBusy, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_scopeBusy, 6, 0);
     lv_obj_set_style_pad_all(s_scopeBusy, 6, 0);
-    lv_label_set_text(s_scopeBusy, "Scanning...");
+    lv_label_set_text(s_scopeBusy, "扫描中...");
     lv_obj_align(s_scopeBusy, LV_ALIGN_CENTER, 0, TOP_H / 2);
     lv_obj_add_flag(s_scopeBusy, LV_OBJ_FLAG_HIDDEN);
   }
@@ -607,7 +610,7 @@ static void uiScopeShow(bool on)
   }
 }
 
-// Show a "Scanning..." indicator and paint it NOW — called right before the blocking
+// Show a "扫描中..." indicator and paint it NOW — called right before the blocking
 // scanRun() so the user sees that a sweep is in progress (the loop freezes during it).
 void uiScanBusy()
 {
@@ -650,7 +653,7 @@ static void buildSplash(lv_obj_t *scr)
   lv_label_set_text(logo, "ATS-MINI");
   lv_obj_align(logo, LV_ALIGN_CENTER, -16, -20);
 
-  lv_obj_t *pro = mkLabel(s_splash, &lv_font_montserrat_20, g_bg);
+  lv_obj_t *pro = mkLabel(s_splash, &lv_font_cn_20, g_bg);
   lv_obj_set_style_bg_color(pro, g_accent, 0);
   lv_obj_set_style_bg_opa(pro, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(pro, 4, 0);
@@ -666,13 +669,13 @@ static void buildSplash(lv_obj_t *scr)
   lv_obj_set_style_bg_opa(bar, LV_OPA_60, 0);
   lv_obj_align(bar, LV_ALIGN_CENTER, 0, 8);
 
-  lv_obj_t *sub = mkLabel(s_splash, &lv_font_montserrat_16, g_muted);
-  lv_label_set_text(sub, "SI4732  Receiver");
+  lv_obj_t *sub = mkLabel(s_splash, &lv_font_cn_16, g_muted);
+  lv_label_set_text(sub, "SI4732 收音机");
   lv_obj_align(sub, LV_ALIGN_CENTER, 0, 26);
 
   char ver[20];
   snprintf(ver, sizeof(ver), "v%d.%02d  LVGL", VER_APP / 100, VER_APP % 100);
-  lv_obj_t *v = mkLabel(s_splash, &lv_font_montserrat_14, g_muted);
+  lv_obj_t *v = mkLabel(s_splash, &lv_font_cn_14, g_muted);
   lv_label_set_text(v, ver);
   lv_obj_align(v, LV_ALIGN_BOTTOM_MID, 0, -8);
 }
@@ -691,7 +694,7 @@ static void buildClock(lv_obj_t *scr)
   lv_label_set_text(s_clockTime, "--:--");
   lv_obj_align(s_clockTime, LV_ALIGN_CENTER, 0, -6);
 
-  s_clockSub = mkLabel(s_clock, &lv_font_montserrat_20, g_accent);
+  s_clockSub = mkLabel(s_clock, &lv_font_cn_20, g_accent);
   lv_label_set_text(s_clockSub, "");
   lv_obj_align(s_clockSub, LV_ALIGN_CENTER, 0, 34);
 
@@ -1114,7 +1117,7 @@ void uiTick(bool redraw)
   }
 
   Band *band = getCurrentBand();
-  const char *bandName = (currentCmd == CMD_RADIO || radioActive()) ? "NET" : (band ? band->bandName : "");
+  const char *bandName = (currentCmd == CMD_RADIO || radioActive()) ? "网络" : (band ? band->bandName : "");
   const char *station = getStationName();
   if(!station) station = "";
 
@@ -1148,7 +1151,7 @@ void uiTick(bool redraw)
     const int shown = (radioPlayState() != RADIO_STOPPED && current >= 0) ? current : selected;
     const RadioPlayState state = radioPlayState();
     const char *name = radioStationName(shown);
-    if(!name || !*name) name = "Network Radio";
+    if(!name || !*name) name = "网络电台";
 
     lvgl_port_lock(0);
     s_mainW = PANEL_W;
@@ -1165,7 +1168,7 @@ void uiTick(bool redraw)
                                    : radioCategoryStationCount(netRadioSelectedCategory());
       const int cursor = categories ? netRadioSelectedCategory() : netRadioCategoryCursor();
       char listTitle[64];
-      if(categories) snprintf(listTitle, sizeof(listTitle), "Categories  %d", radioStationCount());
+      if(categories) snprintf(listTitle, sizeof(listTitle), "分类  %d", radioStationCount());
       else snprintf(listTitle, sizeof(listTitle), "%s  %d", radioCategoryName(netRadioSelectedCategory()), count);
       lv_label_set_text(s_radioListTitle, listTitle);
       const int rows = UI_MENU_ROWS;
@@ -1195,35 +1198,35 @@ void uiTick(bool redraw)
         lv_obj_set_style_text_color(s_radioRow[i], sel ? g_bg : g_text, 0);
       }
       lv_label_set_text(s_radioListHint, categories
-        ? "Turn: category   Press: open   Hold: exit"
-        : "Turn: select   Press: play/back   Hold: favorite");
+        ? "旋转:分类  短按:打开  长按:退出"
+        : "旋转:选择  短按:播放/返回  长按:收藏");
     } else {
       uiRadioListVisible(false);
       uiRadioHomeVisible(true);
-      const char *stateText = "STOPPED";
+      const char *stateText = "已停止";
       lv_color_t stateColor = g_muted;
-      if(state == RADIO_CONNECTING) { stateText = "CONNECTING"; stateColor = g_accent; }
-      else if(state == RADIO_PLAYING) { stateText = "PLAYING"; stateColor = lv_color_make(74, 222, 128); }
-      else if(state == RADIO_ERROR)  { stateText = "CONNECTION FAILED"; stateColor = lv_color_make(251, 146, 60); }
+      if(state == RADIO_CONNECTING) { stateText = "连接中"; stateColor = g_accent; }
+      else if(state == RADIO_PLAYING) { stateText = "播放中"; stateColor = lv_color_make(74, 222, 128); }
+      else if(state == RADIO_ERROR)  { stateText = "连接失败"; stateColor = lv_color_make(251, 146, 60); }
       char status[80];
-      snprintf(status, sizeof(status), "%s%s", stateText, radioMuted() ? "  MUTED" : "");
+      snprintf(status, sizeof(status), "%s%s", stateText, radioMuted() ? "  静音" : "");
       lv_label_set_text(s_radioStation, name);
       lv_label_set_text(s_radioStatus, status);
       lv_obj_set_style_text_color(s_radioStatus, stateColor, 0);
-      lv_label_set_text(s_radioFavorite, radioStationFavorite(shown) ? "*" " FAVORITE" : "");
+      lv_label_set_text(s_radioFavorite, radioStationFavorite(shown) ? "*" " 收藏" : "");
 
       const char *title = radioStreamTitle();
-      if(state == RADIO_CONNECTING) lv_label_set_text(s_radioTitle, "Connecting to station...");
-      else if(state == RADIO_ERROR) lv_label_set_text(s_radioTitle, "Unable to receive this stream.\nCheck WiFi or choose another station.");
+      if(state == RADIO_CONNECTING) lv_label_set_text(s_radioTitle, "正在连接电台...");
+      else if(state == RADIO_ERROR) lv_label_set_text(s_radioTitle, "无法接收该音频流。\n请检查 WiFi 或更换电台。");
       else if(state == RADIO_PLAYING && title && *title) lv_label_set_text(s_radioTitle, title);
-      else if(state == RADIO_PLAYING) lv_label_set_text(s_radioTitle, "Live radio\nNo track information");
-      else lv_label_set_text(s_radioTitle, "Ready to listen\nPress to play the selected station");
+      else if(state == RADIO_PLAYING) lv_label_set_text(s_radioTitle, "直播电台\n无曲目信息");
+      else lv_label_set_text(s_radioTitle, "准备就绪\n短按播放所选电台");
 
       char vol[16];
-      snprintf(vol, sizeof(vol), "VOL %02u", (unsigned)volume);
+      snprintf(vol, sizeof(vol), "音量 %02u", (unsigned)volume);
       lv_label_set_text(s_radioVol, vol);
       lv_obj_set_size(s_radioBarFill, (volume * 210 + 31) / 63, 8);
-      lv_label_set_text(s_radioHint, "Turn: volume   Press: play/stop   Hold: categories");
+      lv_label_set_text(s_radioHint, "旋转:音量  短按:播放/停止  长按:分类");
     }
     lvgl_port_unlock();
     return;
@@ -1269,8 +1272,8 @@ void uiTick(bool redraw)
   lv_label_set_text(s_lblMax, fmax);
   lv_label_set_text(s_cellVal[0], st ? st->desc : "");
   lv_label_set_text(s_cellVal[1], bw ? bw->desc : "");
-  lv_label_set_text(s_cellCap[2], agcOn ? "AGC" : "ATT");
-  lv_label_set_text(s_cellVal[2], agcOn ? "ON" : att);
+  lv_label_set_text(s_cellCap[2], agcOn ? "AGC" : "衰减");
+  lv_label_set_text(s_cellVal[2], agcOn ? "开" : att);
   lv_label_set_text(s_cellVal[3], vol);
   layoutMain();
   drawInstruments();

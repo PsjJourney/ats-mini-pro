@@ -14,28 +14,28 @@ const DASH = '—';
 // control (null = the radio does not report it, the value is only visible on the device).
 // Step and bandwidth live in the Receiver panel.
 const SETTINGS = [
-    { name: 'squelch',     label: 'Squelch',     key: 'squelch' },
-    { name: 'agc',         label: 'AGC / ATTN',  key: 'agc' },
-    { name: 'brightness',  label: 'Brightness',  key: 'brightness' },
-    { name: 'theme',       label: 'Theme',       key: 'theme' },
+    { name: 'squelch',     label: '静噪',     key: 'squelch' },
+    { name: 'agc',         label: 'AGC / 衰减',  key: 'agc' },
+    { name: 'brightness',  label: '亮度',  key: 'brightness' },
+    { name: 'theme',       label: '主题',       key: 'theme' },
     { name: 'avc',         label: 'AVC',         key: null },
-    { name: 'softmute',    label: 'SoftMute',    key: null },
+    { name: 'softmute',    label: '软静音',    key: null },
     { name: 'rds',         label: 'RDS',         key: null },
-    { name: 'utc',         label: 'UTC Offset',  key: null },
-    { name: 'fmregion',    label: 'FM Region',   key: null },
-    { name: 'ui',          label: 'UI Layout',   key: null },
-    { name: 'sleep',       label: 'Sleep',       key: null },
-    { name: 'calibration', label: 'Calibration', key: null },
-    { name: 'zoom',        label: 'Zoom',        key: null },
-    { name: 'scroll',      label: 'Scroll Dir',  key: null },
+    { name: 'utc',         label: '时区',  key: null },
+    { name: 'fmregion',    label: 'FM 制式',   key: null },
+    { name: 'ui',          label: '界面布局',   key: null },
+    { name: 'sleep',       label: '休眠',       key: null },
+    { name: 'calibration', label: '校准', key: null },
+    { name: 'zoom',        label: '放大菜单',        key: null },
+    { name: 'scroll',      label: '滚动方向',  key: null },
 ];
 
 // `url` builds the request for a direction ('up' | 'down')
 const SELECTORS = [
-    { label: 'Band',      key: 'band',      url: d => `/api/band?dir=${d}` },
-    { label: 'Mode',      key: 'mode',      url: d => `/api/mode?dir=${d}` },
-    { label: 'Bandwidth', key: 'bandwidth', url: d => `/api/bandwidth?dir=${d}` },
-    { label: 'Step',      key: 'step',      url: d => `/api/set?name=step&dir=${d}` },
+    { label: '波段',      key: 'band',      url: d => `/api/band?dir=${d}` },
+    { label: '模式',      key: 'mode',      url: d => `/api/mode?dir=${d}` },
+    { label: '带宽', key: 'bandwidth', url: d => `/api/bandwidth?dir=${d}` },
+    { label: '步进',      key: 'step',      url: d => `/api/set?name=step&dir=${d}` },
 ];
 
 const MODES = ['FM', 'LSB', 'USB', 'AM']; // order of `mode` in the memory list
@@ -61,6 +61,16 @@ const BANDWIDTHS = {
 
 const $ = id => document.getElementById(id);
 
+// Accept the translated value emitted by earlier Chinese firmware, but compare
+// stable protocol values and translate only the visible label.
+function bandwidthValue(value) {
+    return value === '自动' ? 'Auto' : value;
+}
+
+function bandwidthLabel(value) {
+    return bandwidthValue(value) === 'Auto' ? '自动' : value;
+}
+
 let status = null;          // last status received from the radio
 let online = false;
 let isSeeking = false;
@@ -82,7 +92,7 @@ let mutedFrom = null;       // volume to restore after mute
 // Rapid presses are merged: only the latest value is sent to the radio
 const tuneSender = latestSender(f => `/api/tune?freq=${f}`, 'tune',
     () => { if (status) { updateFrequency(status); updateDial(status); } });
-const volumeSender = latestSender(v => `/api/volume?level=${v}`, 'change the volume',
+const volumeSender = latestSender(v => `/api/volume?level=${v}`, '调节音量',
     () => { if (status && !volumeDragging) updateVolumeDisplay(volumeSender.value ?? status.volume); });
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -123,9 +133,9 @@ function stepperRow(cls, label, valueId) {
     return `
         <div class="${cls}">
             <span class="setting-label">${label}</span>
-            <button type="button" class="btn step-btn" data-ctl data-dir="down" aria-label="${label} previous">&#9664;</button>
+            <button type="button" class="btn step-btn" data-ctl data-dir="down" aria-label="${label} 减小">&#9664;</button>
             <span class="setting-value" id="${valueId}">${DASH}</span>
-            <button type="button" class="btn step-btn" data-ctl data-dir="up" aria-label="${label} next">&#9654;</button>
+            <button type="button" class="btn step-btn" data-ctl data-dir="up" aria-label="${label} 增大">&#9654;</button>
         </div>`;
 }
 
@@ -145,9 +155,9 @@ function buildChoices() {
         row.insertAdjacentHTML('afterend', `<div class="choices" id="${id}" role="group" aria-label="${label}"></div>`);
         return $(id);
     };
-    fillChoices(group(bandRow, 'band-choices', 'Choose band'), BANDS.map(b => b[0]), selectBand);
-    fillChoices(group(modeRow, 'mode-choices', 'Choose mode'), MODES, i => selectMode(MODES[i]));
-    group(bwRow, 'bw-choices', 'Choose bandwidth');
+    fillChoices(group(bandRow, 'band-choices', '选择波段'), BANDS.map(b => b[0]), selectBand);
+    fillChoices(group(modeRow, 'mode-choices', '选择模式'), MODES, i => selectMode(MODES[i]));
+    group(bwRow, 'bw-choices', '选择带宽');
 }
 
 function fillChoices(box, labels, onPick) {
@@ -166,9 +176,9 @@ function fillChoices(box, labels, onPick) {
 }
 
 async function selectBand(index) {
-    const ok = await sendControl(`/api/band?index=${index}`, 'change the band');
+    const ok = await sendControl(`/api/band?index=${index}`, '切换波段');
     if (ok && status.band !== BANDS[index][0]) {
-        toast(`The radio switched to ${status.band}: its band list differs. Use the ◀ ▶ buttons.`, 'error');
+        toast(`收音机已切换到 ${status.band}：其波段列表不同，请使用 ◀ ▶ 按钮。`, 'error');
     }
 }
 
@@ -177,18 +187,18 @@ function selectMode(mode) {
     if (!status || status.mode === mode) return Promise.resolve();
     const ring = ['LSB', 'USB', 'AM'];
     const up = ring[(ring.indexOf(status.mode) + 1) % 3] === mode;
-    return sendControl(`/api/mode?dir=${up ? 'up' : 'down'}`, 'change the mode');
+    return sendControl(`/api/mode?dir=${up ? 'up' : 'down'}`, '切换模式');
 }
 
 async function selectBandwidth(index) {
     const list = BANDWIDTHS[status.mode];
-    const from = list.indexOf(status.bandwidth);
+    const from = list.indexOf(bandwidthValue(status.bandwidth));
     if (from < 0 || from === index) return;
     let steps = (index - from + list.length) % list.length;
     let dir = 'up';
     if (steps > list.length / 2) { steps = list.length - steps; dir = 'down'; }
     while (steps--) {
-        if (!await sendControl(`/api/bandwidth?dir=${dir}`, 'change the bandwidth')) return;
+        if (!await sendControl(`/api/bandwidth?dir=${dir}`, '切换带宽')) return;
     }
 }
 
@@ -207,9 +217,9 @@ function updateChoices(data) {
     const box = $('bw-choices');
     if (box.dataset.mode !== data.mode) {
         box.dataset.mode = data.mode;
-        fillChoices(box, list, selectBandwidth);
+        fillChoices(box, list.map(bandwidthLabel), selectBandwidth);
     }
-    [...box.children].forEach((btn, i) => mark(btn, list[i] === data.bandwidth));
+    [...box.children].forEach((btn, i) => mark(btn, list[i] === bandwidthValue(data.bandwidth)));
 }
 
 function buildSettingsPanel() {
@@ -219,7 +229,7 @@ function buildSettingsPanel() {
         const s = SETTINGS[i];
         if (!s.key) {
             const value = row.querySelector('.setting-value');
-            value.textContent = 'on radio';
+            value.textContent = '在设备上调节';
             value.classList.add('muted');
         }
         row.querySelectorAll('[data-dir]').forEach(btn => btn.addEventListener('click',
@@ -297,15 +307,15 @@ function setOnline(value) {
     online = value;
     document.body.classList.toggle('offline', !value);
     $('connection-status').classList.toggle('disconnected', !value);
-    $('connection-text').textContent = value ? 'Connected' : 'No connection to radio';
+    $('connection-text').textContent = value ? '已连接' : '未连接收音机';
     $('offline-banner').hidden = value;
     if (!value) {
         historyGap = true;
-        if (!status) $('offline-banner').textContent = 'No connection to radio. Retrying automatically.';
+        if (!status) $('offline-banner').textContent = '未连接收音机，正在自动重试。';
     } else if (changed) {
         memoryLoadedAt = 0;
         $('offline-banner').textContent =
-            'No connection to radio. Showing the last received values, retrying automatically.';
+            '未连接收音机。显示上次接收的数值，正在自动重试。';
     }
     setControlsEnabled(value);
 }
@@ -321,7 +331,7 @@ function setControlsEnabled(enabled) {
     $('scan-span').disabled = !enabled || isSeeking;
     document.querySelectorAll('[data-seek]').forEach(btn => {
         btn.disabled = !enabled || isSeeking || Boolean(ssb);
-        btn.title = ssb ? 'Seek is not available in SSB mode' : '';
+        btn.title = ssb ? 'SSB 模式不支持搜索' : '';
     });
     $('volume-control').setAttribute('aria-disabled', String(!enabled || isSeeking));
 }
@@ -348,13 +358,14 @@ function applyStatus(data, sample) {
     text('band-value', data.band);
     text('mode-value', data.mode);
     text('step-value', data.step);
-    text('bw-value', data.bandwidth);
+    text('bw-value', bandwidthLabel(data.bandwidth));
     text('agc-value', data.agc);
     text('squelch-value', data.squelch);
     text('bfo-value', /SB$/.test(data.mode) && has(data.bfo) ? data.bfo : null);
     text('vol-readout', data.volume);
 
-    SELECTORS.forEach(s => text(`sel-${s.key}`, data[s.key]));
+    SELECTORS.forEach(s => text(`sel-${s.key}`,
+        s.key === 'bandwidth' ? bandwidthLabel(data[s.key]) : data[s.key]));
     SETTINGS.forEach(s => { if (s.key) text(`set-val-${s.name}`, data[s.key]); });
 
     updateDial(data);
@@ -388,7 +399,7 @@ function updateFrequency(data) {
     const el = $('frequency-value');
     if (el.dataset.value !== value) {
         el.dataset.value = value;
-        el.setAttribute('aria-label', `Frequency ${value} ${isFM ? 'MHz' : 'kHz'}. Press to type a new one`);
+        el.setAttribute('aria-label', `频率 ${value} ${isFM ? 'MHz' : 'kHz'}。点击输入新频率`);
         el.innerHTML = [...value].map(c =>
             `<span class="${/\d/.test(c) ? 'freq-digit' : 'freq-separator'}">${c}</span>`).join('');
     }
@@ -453,7 +464,7 @@ function updateTuneControls(data) {
     const isFM = data.mode === 'FM';
     const units = stepUnits(data);
     const khz = units === null ? null : units * (isFM ? 10 : 1);
-    const label = khz === null ? 'STEP' : khz >= 1000 ? `${khz / 1000} MHz` : `${khz} kHz`;
+    const label = khz === null ? '步进' : khz >= 1000 ? `${khz / 1000} MHz` : `${khz} kHz`;
     $('tune-down').textContent = `− ${label}`;
     $('tune-up').textContent = `+ ${label}`;
     $('tune-input').placeholder = isFM ? 'MHz' : 'kHz';
@@ -528,9 +539,9 @@ function toast(message, type, ms = 4000) {
 const canControl = () => online && !isSeeking && Boolean(status);
 
 function reason(error) {
-    if (error.name === 'AbortError') return 'the radio did not answer in time';
-    if (error.name === 'TypeError') return 'the radio cannot be reached';
-    if (error.status === 503) return 'no connection to the radio';
+    if (error.name === 'AbortError') return '收音机响应超时';
+    if (error.name === 'TypeError') return '无法连接收音机';
+    if (error.status === 503) return '未连接收音机';
     return error.message;
 }
 
@@ -543,7 +554,7 @@ function enqueue(endpoint, action) {
             applyStatus(await fetchJson(endpoint, 35000), false);
             return true;
         } catch (error) {
-            toast(`Could not ${action}: ${reason(error)}`, 'error');
+            toast(`${action}失败：${reason(error)}`, 'error');
             tuneSender.cancel();
             volumeSender.cancel();
             schedulePoll(0); // show what the radio is really set to
@@ -558,7 +569,7 @@ function enqueue(endpoint, action) {
 }
 
 // Values still waiting to be sent go first, so the order of actions is kept
-function sendControl(endpoint, action = 'change the setting') {
+function sendControl(endpoint, action = '修改设置') {
     tuneSender.flush(true);
     volumeSender.flush(true);
     return enqueue(endpoint, action);
@@ -618,20 +629,20 @@ async function seekStation(direction) {
         const s = Math.floor((Date.now() - started) / 1000);
         $('seek-time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     };
-    $('seek-label').textContent = `Seeking ${label}…`;
+    $('seek-label').textContent = `正在搜索（${label}）…`;
     $('seek-state').hidden = false;
     tick();
     const seekTimer = setInterval(tick, 500);
-    toast(`Seeking ${label}… The radio does not answer until it finishes.`, 'seeking');
+    toast(`正在搜索（${label}）… 搜索完成前收音机不会响应。`, 'seeking');
     try {
         await Promise.all(flushed);
         await commandChain;
         // Seek may block for minutes
         const result = await fetchJson(`/api/seek?dir=${direction}`, 600000);
         applyStatus(result, false);
-        toast(`Seek finished: ${result.frequencyDisplay || $('frequency-value').dataset.value}`, 'success');
+        toast(`搜索完成：${result.frequencyDisplay || $('frequency-value').dataset.value}`, 'success');
     } catch (error) {
-        toast(`Seek failed: ${reason(error)}`, 'error');
+        toast(`搜索失败：${reason(error)}`, 'error');
     } finally {
         clearInterval(seekTimer);
         $('seek-state').hidden = true;
@@ -648,7 +659,7 @@ function tuneByStep(direction) {
     if (!canControl() || units === null || !isNumber(status.frequency)) return;
     const from = tuneSender.value ?? status.frequency;
     const freq = Math.min(status.bandMax, Math.max(status.bandMin, from + direction * units));
-    if (freq === from) return toast('Band edge reached', '', 2000);
+    if (freq === from) return toast('已到达波段边缘', '', 2000);
     tuneSender.set(freq);
 }
 
@@ -659,7 +670,7 @@ function submitFrequency(raw) {
     const isFM = status.mode === 'FM';
     const unit = isFM ? 'MHz' : 'kHz';
     if (!Number.isFinite(value)) {
-        toast(`Enter a number in ${unit}`, 'error');
+        toast(`请输入 ${unit} 数值`, 'error');
         return false;
     }
     // In SSB the radio keeps its fine offset (BFO), so it is taken out of the typed value
@@ -667,7 +678,7 @@ function submitFrequency(raw) {
     if (isNumber(status.bandMin) && isNumber(status.bandMax) &&
         (freq < status.bandMin || freq > status.bandMax)) {
         const show = v => isFM ? (v / 100).toFixed(1) : String(v);
-        toast(`Out of band: enter ${show(status.bandMin)} – ${show(status.bandMax)} ${unit}`, 'error');
+        toast(`超出波段范围：请输入 ${show(status.bandMin)} – ${show(status.bandMax)} ${unit}`, 'error');
         return false;
     }
     tuneSender.set(freq);
@@ -740,20 +751,20 @@ function initWheel() {
 // Sweep the current band and store found stations into memory; the radio is busy meanwhile
 async function autoScan() {
     if (!canControl()) return;
-    if (!confirm('Auto-scan the current band and save found stations to memory?')) return;
+    if (!confirm('自动扫描当前波段并将发现的电台存入存储？')) return;
     const flushed = [tuneSender.flush(true), volumeSender.flush(true)];
     isSeeking = true;
     commandSeq++;
     setControlsEnabled(online);
-    toast('Auto-scanning band → memory… The radio does not answer until it finishes.', 'seeking', 0);
+    toast('正在自动扫描波段并存入存储… 完成前收音机不会响应。', 'seeking', 0);
     try {
         await Promise.all(flushed);
         await commandChain;
         const result = await fetchJson('/api/autoscan', 600000);
-        toast(`Auto-scan done: ${result.found} station(s) saved`, 'success');
+        toast(`自动扫描完成：已保存 ${result.found} 个电台`, 'success');
         memoryLoadedAt = 0;
     } catch (error) {
-        toast(`Auto-scan failed: ${reason(error)}`, 'error');
+        toast(`自动扫描失败：${reason(error)}`, 'error');
     } finally {
         isSeeking = false;
         commandSeq++;
@@ -935,10 +946,10 @@ function listSignals(signals, total) {
         level.textContent = `${sweep.rssi[i]} dBµV · SNR ${sweep.snr[i]}`;
         bar.style.width = `${Math.max(0, sweep.rssi[i]) / top * 100}%`;
     });
-    $('found-head').textContent = !sweep ? 'Signals found on the band are listed here'
-        : signals.length < total ? `Signals in view: ${signals.length} of ${total}`
-        : total ? `Signals found: ${total} · tap one to listen`
-        : sweepRun ? 'Looking for signals…' : 'No signals stand out above the noise';
+    $('found-head').textContent = !sweep ? '波段内发现的信号将列在此处'
+        : signals.length < total ? `当前可见信号：${signals.length} / ${total}`
+        : total ? `发现信号：${total} · 点击收听`
+        : sweepRun ? '正在寻找信号…' : '没有明显高于噪声的信号';
 }
 
 async function tuneFromScope(freq) {
@@ -949,11 +960,11 @@ async function tuneFromScope(freq) {
     }
     if (!canControl()) return;
     if (freq < status.bandMin || freq > status.bandMax) {
-        return toast('This point is outside the current band', 'error');
+        return toast('该点超出当前波段', 'error');
     }
     tuneSender.set(freq);
     tuneSender.flush();
-    toast(`Tuned to ${unitText(freq, status.mode)} ${status.mode === 'FM' ? 'MHz' : 'kHz'}`, 'success', 2000);
+    toast(`已调谐至 ${unitText(freq, status.mode)} ${status.mode === 'FM' ? 'MHz' : 'kHz'}`, 'success', 2000);
 }
 
 // Span choices depend on the mode (FM tuning units are 10 kHz, otherwise 1 kHz)
@@ -962,15 +973,15 @@ function updateScope(data) {
     const fm = data.mode === 'FM';
     if (select.dataset.fm !== String(fm)) {
         select.dataset.fm = String(fm);
-        const spans = fm ? [[0, 'Whole band'], [600, '6 MHz'], [200, '2 MHz']]
-            : [[0, 'Whole band'], [1000, '1 MHz'], [200, '200 kHz'], [50, '50 kHz']];
+        const spans = fm ? [[0, '整个波段'], [600, '6 MHz'], [200, '2 MHz']]
+            : [[0, '整个波段'], [1000, '1 MHz'], [200, '200 kHz'], [50, '50 kHz']];
         select.replaceChildren(...spans.map(([v, label]) => new Option(label, v)));
     }
     // A picture of another band or mode would tune to the wrong place
     if (sweep && !sweepRun && sweep.key.split('/').slice(0, 2).join('/') !== `${data.band}/${data.mode}`) {
         sweep = null;
         view = null;
-        $('scan-info').textContent = 'Press SCAN to draw the band';
+        $('scan-info').textContent = '点击“扫描”绘制当前波段';
     }
     drawScope();
 }
@@ -1007,7 +1018,7 @@ async function stopScan() {
     try {
         await fetchJson('/api/scan?stop=1', STATUS_TIMEOUT);
     } catch (error) {
-        toast(`Could not stop the scan: ${reason(error)}`, 'error');
+        toast(`停止扫描失败：${reason(error)}`, 'error');
     }
 }
 
@@ -1031,7 +1042,7 @@ async function runScan() {
                 sweep.rssi.splice(reply.since, Infinity, ...reply.rssi);
                 sweep.snr.splice(reply.since, Infinity, ...reply.snr);
                 $('scan-info').textContent =
-                    `Scanning ${Math.round(sweep.rssi.length / count * 100)}% · step ${step * (status.mode === 'FM' ? 10 : 1)} kHz`;
+                    `扫描中 ${Math.round(sweep.rssi.length / count * 100)}% · 步进 ${step * (status.mode === 'FM' ? 10 : 1)} kHz`;
                 drawScope();
                 if (reply.state !== 'running') break;
                 await new Promise(resolve => setTimeout(resolve, 500));
@@ -1045,13 +1056,13 @@ async function runScan() {
                 }
             }
             if (reply.state !== 'done') sweepStopAsked = true;
-            $('scan-info').textContent = `${reply.state === 'done' ? 'Scanned' : 'Stopped'} at ${
-                new Date().toLocaleTimeString([], { hour12: false })} · step ${step * (status.mode === 'FM' ? 10 : 1)} kHz`;
+            $('scan-info').textContent = `${reply.state === 'done' ? '扫描完成' : '已停止'} 于 ${
+                new Date().toLocaleTimeString([], { hour12: false })} · 步进 ${step * (status.mode === 'FM' ? 10 : 1)} kHz`;
         } while ($('scan-repeat').checked && !sweepStopAsked && !document.hidden && online);
     } catch (error) {
         const old = error.message === 'HTTP 404';
-        toast(old ? 'Scan needs newer radio firmware' : `Scan failed: ${reason(error)}`, 'error');
-        $('scan-info').textContent = 'Scan failed';
+        toast(old ? '扫描功能需要更新固件' : `扫描失败：${reason(error)}`, 'error');
+        $('scan-info').textContent = '扫描失败';
     } finally {
         isSeeking = false;
         commandSeq++;
@@ -1238,7 +1249,7 @@ function toggleMute() {
 function updateMute() {
     const button = $('mute');
     const muted = currentVolume() === 0 && Boolean(mutedFrom);
-    button.textContent = muted ? `UNMUTE (${mutedFrom})` : 'MUTE';
+    button.textContent = muted ? `取消静音（${mutedFrom}）` : '静音';
     button.setAttribute('aria-pressed', String(muted));
     button.disabled = !canControl() || (currentVolume() === 0 && !muted);
 }
@@ -1304,7 +1315,7 @@ async function loadMemory() {
         const empty = $('memory-empty');
         if (!$('memory-list').children.length) {
             empty.hidden = false;
-            empty.textContent = 'Memory list is not available';
+            empty.textContent = '无法获取存储列表';
         }
         return false;
     } finally {
@@ -1322,7 +1333,7 @@ function renderMemory(list) {
 
     $('memory-count').textContent = list.length;
     $('memory-empty').hidden = list.length > 0;
-    $('memory-empty').textContent = 'No saved stations yet. Tune to a station and press SAVE to keep it here.';
+    $('memory-empty').textContent = '暂无已保存电台。调谐到电台后按“保存”即可存到这里。';
 
     $('memory-list').replaceChildren(...list.map(m => {
         const slot = Number(m.slot);
@@ -1336,13 +1347,13 @@ function renderMemory(list) {
                 <span class="mem-mode">${mode}</span>
                 <span class="mem-name"></span>
             </button>
-            <button type="button" class="btn clear" aria-label="Clear slot ${slot + 1}">&times;</button>`;
+            <button type="button" class="btn clear" aria-label="清除位置 ${slot + 1}">&times;</button>`;
         li.querySelector('.mem-name').textContent = m.name || '';
         li.querySelector('.recall').addEventListener('click',
-            () => sendControl(`/api/memory?slot=${slot}&action=recall`, 'recall the station'));
+            () => sendControl(`/api/memory?slot=${slot}&action=recall`, '调出该电台'));
         li.querySelector('.clear').addEventListener('click', async () => {
-            if (!confirm(`Clear memory slot ${slot + 1}?`)) return;
-            await sendControl(`/api/memory?slot=${slot}&action=clear`, 'clear the slot');
+            if (!confirm(`清除存储位置 ${slot + 1}？`)) return;
+            await sendControl(`/api/memory?slot=${slot}&action=clear`, '清除该位置');
             loadMemory();
         });
         return li;
@@ -1370,15 +1381,15 @@ function updateMemoryMarks() {
 async function saveMemory() {
     if (!canControl()) return;
     const slot = Number($('memory-slot').value);
-    if (!Number.isInteger(slot) || slot < 1 || slot > 99) return toast('Slot must be 1–99', 'error');
+    if (!Number.isInteger(slot) || slot < 1 || slot > 99) return toast('位置必须是 1–99', 'error');
     const name = $('memory-name').value.trim();
     // Read the list again: the slot may have been filled on the radio itself
-    if (!await loadMemory()) return toast('Could not check the slot, nothing was saved. Try again.', 'error');
+    if (!await loadMemory()) return toast('无法检查存储位置，未保存。请重试。', 'error');
     const old = memoryList.find(m => m.slot === slot - 1);
-    if (old && !confirm(`Slot ${slot} is in use${old.name ? ` (${old.name})` : ''}. Overwrite it?`)) return;
+    if (old && !confirm(`位置 ${slot} 已被占用${old.name ? ` (${old.name})` : ''}，是否覆盖？`)) return;
     const query = new URLSearchParams({ slot: slot - 1, action: 'save', name });
-    if (await sendControl(`/api/memory?${query}`, 'save the station')) {
-        toast(`Saved to slot ${slot}`, 'success');
+    if (await sendControl(`/api/memory?${query}`, '保存该电台')) {
+        toast(`已保存到位置 ${slot}`, 'success');
         $('memory-name').value = '';
         slotTouched = false;
         memoryJson = '';

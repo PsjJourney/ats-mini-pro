@@ -5,7 +5,7 @@
 ColorTheme theme[] =
 {
   {
-    "Default",
+    "默认",
     0x0000, // bg
     0xFFFF, // text
     0xD69A, // text_muted
@@ -53,7 +53,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Bluesky",
+    "蓝天",
     0x2293, // bg
     0xFFFF, // text
     0xD69A, // text_muted
@@ -101,7 +101,7 @@ ColorTheme theme[] =
   },
 
   {
-    "eInk",
+    "电子纸",
     0xC616, // bg
     0x3A08, // text
     0x632C, // text_muted
@@ -149,7 +149,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Pager",
+    "寻呼机",
     0x4309, // bg
     0x00C2, // text
     0x1165, // text_muted
@@ -197,7 +197,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Orange",
+    "橙色",
     0xF3C1, // bg
     0x18C3, // text
     0x2945, // text_muted
@@ -245,7 +245,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Night",
+    "夜间",
     0x0000, // bg
     0xD986, // text
     0xB925, // text_muted
@@ -293,7 +293,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Phosphor",
+    "荧光",
     0x0060, // bg
     0x07AD, // text
     0x052D, // text_muted
@@ -341,7 +341,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Space",
+    "太空",
     0x0004, // bg
     0x3FE0, // text
     0xD69A, // text_muted
@@ -389,7 +389,7 @@ ColorTheme theme[] =
   },
 
   {
-    "Magenta",
+    "洋红",
     0xA12B, // bg
     0xFFFF, // text
     0xFD95, // text_muted

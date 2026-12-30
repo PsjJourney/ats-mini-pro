@@ -26,6 +26,9 @@ idf_component_register(
     "Ui.cpp"
     "lv_font_orbitron_54.c"
     "lv_font_orbitron_34.c"
+    "lv_font_cn_14.c"
+    "lv_font_cn_16.c"
+    "lv_font_cn_20.c"
   INCLUDE_DIRS "."
   REQUIRES
     arduino-esp32

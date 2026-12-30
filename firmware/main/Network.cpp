@@ -72,8 +72,8 @@ static void webApiScreenshot(AsyncWebServerRequest *request);
 template<void (*handler)(AsyncWebServerRequest *)>
 static void webIdle(AsyncWebServerRequest *request)
 {
-  if(sweepBusy()) request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
-  else if(radioActive()) request->send(409, "application/json", "{\"error\":\"network radio is playing\"}");
+  if(sweepBusy()) request->send(409, "application/json", "{\"error\":\"收音机正在扫描\"}");
+  else if(radioActive()) request->send(409, "application/json", "{\"error\":\"网络电台正在播放\"}");
   else handler(request);
 }
 static void webApiTune(AsyncWebServerRequest *request);
@@ -295,8 +295,8 @@ static bool wifiInitAP()
   WiFi.softAPConfig(ip, gateway, subnet);
 
   drawScreen(
-    ("Use Access Point " + String(apSSID)).c_str(),
-    ("IP : " + WiFi.softAPIP().toString() + " or atsmini.local").c_str()
+    ("使用热点 " + String(apSSID)).c_str(),
+    ("IP： " + WiFi.softAPIP().toString() + " or atsmini.local").c_str()
   );
 
   ajaxInterval = 2500;
@@ -308,7 +308,7 @@ static bool wifiInitAP()
 //
 static bool wifiConnect()
 {
-  String status = "Connecting to WiFi network...";
+  String status = "正在连接 WiFi...";
 
   // Clean credentials
   wifiMulti.APlistClean();
@@ -341,7 +341,7 @@ static bool wifiConnect()
   if (wifiMulti.run() != WL_CONNECTED)
   {
     // WiFi connection failed
-    drawScreen(status.c_str(), "No WiFi connection");
+    drawScreen(status.c_str(), "WiFi 未连接");
     // Done
     return(false);
   }
@@ -349,8 +349,8 @@ static bool wifiConnect()
   {
     // WiFi connection succeeded
     drawScreen(
-      ("Connected to WiFi network (" + WiFi.SSID() + ")").c_str(),
-      ("IP : " + WiFi.localIP().toString() + " or atsmini.local").c_str()
+      ("已连接 WiFi（" + WiFi.SSID() + "）").c_str(),
+      ("IP： " + WiFi.localIP().toString() + " or atsmini.local").c_str()
     );
     // Done
     ajaxInterval = 1000;
@@ -407,7 +407,7 @@ static void webInit()
   server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
 
   server.onNotFound([] (AsyncWebServerRequest *request) {
-    request->send(404, "text/plain", "Not found");
+    request->send(404, "text/plain", "未找到");
   });
 
   // This method saves configuration form contents
@@ -537,7 +537,7 @@ static const String webPage(const String &body)
 "<HEAD>"
   "<META CHARSET='UTF-8'>"
   "<META NAME='viewport' CONTENT='width=device-width, initial-scale=1.0'>"
-  "<TITLE>ATS-Mini Config</TITLE>"
+  "<TITLE>ATS-Mini 配置</TITLE>"
   "<STYLE>" + webStyleSheet() + "</STYLE>"
 "</HEAD>"
 "<BODY STYLE='font-family: sans-serif;'>" + body + "</BODY>"
@@ -604,41 +604,41 @@ static const String webRadioPage()
   }
 
   return webPage(
-"<H1>ATS-Mini Pocket Receiver</H1>"
+"<H1>ATS-Mini 便携收音机</H1>"
 "<P ALIGN='CENTER'>"
-  "<A HREF='/memory'>Memory</A>&nbsp;|&nbsp;<A HREF='/config'>Config</A>"
+  "<A HREF='/memory'>存储</A>&nbsp;|&nbsp;<A HREF='/config'>配置</A>"
 "</P>"
 "<TABLE COLUMNS=2>"
 "<TR>"
-  "<TD CLASS='LABEL'>IP Address</TD>"
+  "<TD CLASS='LABEL'>IP 地址</TD>"
   "<TD><A HREF='http://" + ip + "'>" + ip + "</A> (" + ssid + ")</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>MAC Address</TD>"
+  "<TD CLASS='LABEL'>MAC 地址</TD>"
   "<TD>" + String(getMACAddress()) + "</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Firmware</TD>"
+  "<TD CLASS='LABEL'>固件版本</TD>"
   "<TD>" + String(getVersion(true)) + "</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Band</TD>"
+  "<TD CLASS='LABEL'>波段</TD>"
   "<TD>" + String(getCurrentBand()->bandName) + "</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Frequency</TD>"
+  "<TD CLASS='LABEL'>频率</TD>"
   "<TD>" + freq + String(bandModeDesc[currentMode]) + "</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Signal Strength</TD>"
+  "<TD CLASS='LABEL'>信号强度</TD>"
   "<TD>" + String(rssi) + "dBuV</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Signal to Noise</TD>"
+  "<TD CLASS='LABEL'>信噪比</TD>"
   "<TD>" + String(snr) + "dB</TD>"
 "</TR>"
 "<TR>"
-  "<TD CLASS='LABEL'>Battery Voltage</TD>"
+  "<TD CLASS='LABEL'>电池电压</TD>"
   "<TD>" + String(batteryMonitor()) + "V</TD>"
 "</TR>"
 "</TABLE>"
@@ -667,9 +667,9 @@ static const String webMemoryPage()
   }
 
   return webPage(
-"<H1>ATS-Mini Pocket Receiver Memory</H1>"
+"<H1>ATS-Mini 存储列表</H1>"
 "<P ALIGN='CENTER'>"
-  "<A HREF='/'>Status</A>&nbsp;|&nbsp;<A HREF='/config'>Config</A>"
+  "<A HREF='/'>状态</A>&nbsp;|&nbsp;<A HREF='/config'>配置</A>"
 "</P>"
 "<TABLE COLUMNS=2>" + items + "</TABLE>"
 );
@@ -687,74 +687,74 @@ const String webConfigPage()
   prefs.end();
 
   return webPage(
-"<H1>ATS-Mini Config</H1>"
+"<H1>ATS-Mini 配置</H1>"
 "<P ALIGN='CENTER'>"
-  "<A HREF='/'>Status</A>"
-  "&nbsp;|&nbsp;<A HREF='/memory'>Memory</A>"
+  "<A HREF='/'>状态</A>"
+  "&nbsp;|&nbsp;<A HREF='/memory'>存储</A>"
 "</P>"
 "<FORM ACTION='/setconfig' METHOD='POST'>"
   "<TABLE COLUMNS=2>"
-  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi Network 1</TH></TR>"
+  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi 网络 1</TH></TR>"
   "<TR>"
     "<TD CLASS='LABEL'>SSID</TD>"
     "<TD>" + webInputField("wifissid1", ssid1) + "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Password</TD>"
+    "<TD CLASS='LABEL'>密码</TD>"
     "<TD>" + webInputField("wifipass1", pass1, true) + "</TD>"
   "</TR>"
-  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi Network 2</TH></TR>"
+  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi 网络 2</TH></TR>"
   "<TR>"
     "<TD CLASS='LABEL'>SSID</TD>"
     "<TD>" + webInputField("wifissid2", ssid2) + "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Password</TD>"
+    "<TD CLASS='LABEL'>密码</TD>"
     "<TD>" + webInputField("wifipass2", pass2, true) + "</TD>"
   "</TR>"
-  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi Network 3</TH></TR>"
+  "<TR><TH COLSPAN=2 CLASS='HEADING'>WiFi 网络 3</TH></TR>"
   "<TR>"
     "<TD CLASS='LABEL'>SSID</TD>"
     "<TD>" + webInputField("wifissid3", ssid3) + "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Password</TD>"
+    "<TD CLASS='LABEL'>密码</TD>"
     "<TD>" + webInputField("wifipass3", pass3, true) + "</TD>"
   "</TR>"
-  "<TR><TH COLSPAN=2 CLASS='HEADING'>This Web UI Login Credentials</TH></TR>"
+  "<TR><TH COLSPAN=2 CLASS='HEADING'>网页登录凭据</TH></TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Username</TD>"
+    "<TD CLASS='LABEL'>用户名</TD>"
     "<TD>" + webInputField("username", loginUsername) + "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Password</TD>"
+    "<TD CLASS='LABEL'>密码</TD>"
     "<TD>" + webInputField("password", loginPassword, true) + "</TD>"
   "</TR>"
-  "<TR><TH COLSPAN=2 CLASS='HEADING'>Settings</TH></TR>"
+  "<TR><TH COLSPAN=2 CLASS='HEADING'>设置</TH></TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Time Zone</TD>"
+    "<TD CLASS='LABEL'>时区</TD>"
     "<TD>"
       "<SELECT NAME='utcoffset'>" + webUtcOffsetSelector() + "</SELECT>"
     "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Theme</TD>"
+    "<TD CLASS='LABEL'>主题</TD>"
     "<TD>"
       "<SELECT NAME='theme'>" + webThemeSelector() + "</SELECT>"
     "</TD>"
   "</TR>"
   "<TR>"
-    "<TD CLASS='LABEL'>Reverse Scrolling</TD>"
+    "<TD CLASS='LABEL'>反向滚动</TD>"
     "<TD><INPUT TYPE='CHECKBOX' NAME='scroll' VALUE='on'" +
     (scrollDirection<0? " CHECKED ":"") + "></TD>"
   "</TR>"
    "<TR>"
-    "<TD CLASS='LABEL'>Zoomed Menu</TD>"
+    "<TD CLASS='LABEL'>放大菜单</TD>"
     "<TD><INPUT TYPE='CHECKBOX' NAME='zoom' VALUE='on'" +
     (zoomMenu? " CHECKED ":"") + "></TD>"
   "</TR>"
   "<TR><TH COLSPAN=2 CLASS='HEADING'>"
-    "<INPUT TYPE='SUBMIT' VALUE='Save'>"
+    "<INPUT TYPE='SUBMIT' VALUE='保存'>"
   "</TH></TR>"
   "</TABLE>"
 "</FORM>"
@@ -829,8 +829,11 @@ static String webGetStatusJSON()
   // Current settings (for the web control panel)
   const Step *curStep = getCurrentStep();
   const Bandwidth *curBw = getCurrentBandwidth();
+  // Keep the API value stable even when the device's display label is translated.
+  const char *bandwidthValue = !curBw ? "" :
+    (currentMode == FM && curBw->idx == 0 ? "Auto" : curBw->desc);
   json += "\"step\":\"" + jsonEscape(String(curStep ? curStep->desc : "")) + "\",";
-  json += "\"bandwidth\":\"" + jsonEscape(String(curBw ? curBw->desc : "")) + "\",";
+  json += "\"bandwidth\":\"" + jsonEscape(String(bandwidthValue)) + "\",";
   json += "\"squelch\":" + String(currentSquelch) + ",";
   json += "\"brightness\":" + String(currentBrt) + ",";
   json += "\"agc\":" + String(agcNdx) + ",";
@@ -870,14 +873,14 @@ static void webApiSeek(AsyncWebServerRequest *request)
   dirParam.toLowerCase();
   if(dirParam != "next" && dirParam != "prev")
   {
-    request->send(400, "application/json", "{\"error\":\"Invalid dir parameter. Use 'next' or 'prev'\"}");
+    request->send(400, "application/json", "{\"error\":\"方向参数无效，应为 next 或 prev\"}");
     return;
   }
 
   // Check if seek is supported (not SSB mode)
   if(isSSB())
   {
-    request->send(400, "application/json", "{\"error\":\"Seek is not supported in SSB mode\"}");
+    request->send(400, "application/json", "{\"error\":\"SSB 模式不支持搜索\"}");
     return;
   }
 
@@ -968,11 +971,11 @@ static void webApiRadio(AsyncWebServerRequest *request)
 
   if(action == "play") {
     if(sweepBusy()) {
-      request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+      request->send(409, "application/json", "{\"error\":\"收音机正在扫描\"}");
       return;
     }
     if(getWiFiStatus() != 2) {
-      request->send(409, "application/json", "{\"error\":\"WiFi is not connected\"}");
+      request->send(409, "application/json", "{\"error\":\"WiFi 未连接\"}");
       return;
     }
     String index = webParam(request, "index");
@@ -983,7 +986,7 @@ static void webApiRadio(AsyncWebServerRequest *request)
       accepted = radioPlay(url.c_str());
     }
     if(!accepted) {
-      request->send(400, "application/json", "{\"error\":\"station index or http(s) url is invalid\"}");
+      request->send(400, "application/json", "{\"error\":\"电台序号或 http(s) 地址无效\"}");
       return;
     }
     request->send(202, "application/json", webGetStatusJSON());
@@ -998,7 +1001,7 @@ static void webApiRadio(AsyncWebServerRequest *request)
 
   if(action == "next" || action == "prev") {
     if(getWiFiStatus() != 2) {
-      request->send(409, "application/json", "{\"error\":\"WiFi is not connected\"}");
+      request->send(409, "application/json", "{\"error\":\"WiFi 未连接\"}");
       return;
     }
     radioCycleStation(action == "next" ? 1 : -1);
@@ -1009,7 +1012,7 @@ static void webApiRadio(AsyncWebServerRequest *request)
   if(action == "favorite") {
     String index = webParam(request, "index");
     if(index.length() == 0) {
-      request->send(400, "application/json", "{\"error\":\"missing station index\"}");
+      request->send(400, "application/json", "{\"error\":\"缺少电台序号\"}");
       return;
     }
     radioToggleFavorite(index.toInt());
@@ -1055,7 +1058,7 @@ static void webApiRadio(AsyncWebServerRequest *request)
   }
 
   if(action.length() != 0) {
-    request->send(400, "application/json", "{\"error\":\"action must be play|stop|next|prev|favorite|list|categories\"}");
+    request->send(400, "application/json", "{\"error\":\"操作必须是 play|stop|next|prev|favorite|list|categories\"}");
     return;
   }
 
@@ -1075,11 +1078,11 @@ static void webApiRadio(AsyncWebServerRequest *request)
 static void webApiTune(AsyncWebServerRequest *request)
 {
   String f = webParam(request, "freq");
-  if(f.length() == 0) { request->send(400, "application/json", "{\"error\":\"missing freq\"}"); return; }
+  if(f.length() == 0) { request->send(400, "application/json", "{\"error\":\"缺少频率参数\"}"); return; }
   long freq = f.toInt();
   const Band *band = getCurrentBand();
   if(freq < band->minimumFreq || freq > band->maximumFreq) {
-    request->send(400, "application/json", "{\"error\":\"freq out of band range\"}");
+    request->send(400, "application/json", "{\"error\":\"频率超出当前波段范围\"}");
     return;
   }
   updateFrequency((int)freq, true);
@@ -1091,7 +1094,7 @@ static void webApiTune(AsyncWebServerRequest *request)
 static void webApiMode(AsyncWebServerRequest *request)
 {
   int d = webDir(request);
-  if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down\"}"); return; }
+  if(!d) { request->send(400, "application/json", "{\"error\":\"方向必须是 up 或 down\"}"); return; }
   doMode(d);
   prefsRequestSave(SAVE_ALL);
   request->send(200, "application/json", webGetStatusJSON());
@@ -1104,13 +1107,13 @@ static void webApiBand(AsyncWebServerRequest *request)
   if(idx.length() > 0) {
     int n = idx.toInt();
     if(n < 0 || n >= getTotalBands()) {
-      request->send(400, "application/json", "{\"error\":\"index out of range\"}");
+      request->send(400, "application/json", "{\"error\":\"序号超出范围\"}");
       return;
     }
     selectBand((uint8_t)n);
   } else {
     int d = webDir(request);
-    if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down or index=N\"}"); return; }
+    if(!d) { request->send(400, "application/json", "{\"error\":\"方向必须是 up/down 或提供 index=N\"}"); return; }
     doBand(d);
   }
   prefsRequestSave(SAVE_ALL);
@@ -1130,7 +1133,7 @@ static void webApiVolume(AsyncWebServerRequest *request)
     else if(!muteOn(MUTE_MAIN)) rx.setVolume(volume);
   } else {
     int d = webDir(request);
-    if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down or level=N\"}"); return; }
+    if(!d) { request->send(400, "application/json", "{\"error\":\"方向必须是 up/down 或提供 level=N\"}"); return; }
     doVolume(d);
   }
   prefsRequestSave(SAVE_ALL);
@@ -1141,7 +1144,7 @@ static void webApiVolume(AsyncWebServerRequest *request)
 static void webApiBandwidth(AsyncWebServerRequest *request)
 {
   int d = webDir(request);
-  if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down\"}"); return; }
+  if(!d) { request->send(400, "application/json", "{\"error\":\"方向必须是 up 或 down\"}"); return; }
   doBandwidth(d);
   prefsRequestSave(SAVE_ALL);
   request->send(200, "application/json", webGetStatusJSON());
@@ -1174,18 +1177,18 @@ static void webApiMemory(AsyncWebServerRequest *request)
 
   int slot = slotStr.toInt();
   if(slot < 0 || slot >= MEMORY_COUNT) {
-    request->send(400, "application/json", "{\"error\":\"slot out of range 0..98\"}");
+    request->send(400, "application/json", "{\"error\":\"存储位置超出范围 0..98\"}");
     return;
   }
 
   String action = webParam(request, "action"); action.toLowerCase();
   if(sweepBusy()) {
-    request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+    request->send(409, "application/json", "{\"error\":\"收音机正在扫描\"}");
     return;
   }
   if(action == "recall") {
     if(!tuneToMemory(&memories[slot])) {
-      request->send(400, "application/json", "{\"error\":\"memory slot empty or invalid\"}");
+      request->send(400, "application/json", "{\"error\":\"存储位置为空或无效\"}");
       return;
     }
     prefsRequestSave(SAVE_CUR_BAND);
@@ -1201,7 +1204,7 @@ static void webApiMemory(AsyncWebServerRequest *request)
     memories[slot].freq = 0;
     prefsSaveMemory(slot);
   } else {
-    request->send(400, "application/json", "{\"error\":\"action must be recall|save|clear\"}");
+    request->send(400, "application/json", "{\"error\":\"操作必须是 recall|save|clear\"}");
     return;
   }
   request->send(200, "application/json", webGetStatusJSON());
@@ -1213,12 +1216,12 @@ static void webApiMemory(AsyncWebServerRequest *request)
 static void webApiSet(AsyncWebServerRequest *request)
 {
   String name = webParam(request, "name");
-  if(name.length() == 0) { request->send(400, "application/json", "{\"error\":\"missing name\"}"); return; }
+  if(name.length() == 0) { request->send(400, "application/json", "{\"error\":\"缺少名称参数\"}"); return; }
   int d = webDir(request);
-  if(!d) { request->send(400, "application/json", "{\"error\":\"dir must be up|down\"}"); return; }
+  if(!d) { request->send(400, "application/json", "{\"error\":\"方向必须是 up 或 down\"}"); return; }
   name.toLowerCase();
   if(!settingApply(name.c_str(), d)) {
-    request->send(400, "application/json", "{\"error\":\"unknown setting name\"}");
+    request->send(400, "application/json", "{\"error\":\"未知的设置名称\"}");
     return;
   }
   prefsRequestSave(SAVE_ALL);
@@ -1230,7 +1233,7 @@ static void webApiSet(AsyncWebServerRequest *request)
 // {"found":N}. Blocking (like /api/seek); not available in SSB.
 static void webApiAutoscan(AsyncWebServerRequest *request)
 {
-  if(isSSB()) { request->send(400, "application/json", "{\"error\":\"not available in SSB\"}"); return; }
+  if(isSSB()) { request->send(400, "application/json", "{\"error\":\"SSB 模式下不可用\"}"); return; }
 
   if(webParam(request, "clear") == "1")
     for(int i = 0; i < MEMORY_COUNT; i++) memories[i].freq = 0;
@@ -1270,7 +1273,7 @@ static void webApiScreenshot(AsyncWebServerRequest *request)
   size_t size = 0;
   std::shared_ptr<uint8_t> bmp(uiScreenshot(&size), free);
   if(!bmp) {
-    request->send(503, "application/json", "{\"error\":\"screenshot failed\"}");
+    request->send(503, "application/json", "{\"error\":\"截图失败\"}");
     return;
   }
   // The buffer lives until the response is destroyed
@@ -1299,12 +1302,12 @@ static void webApiScan(AsyncWebServerRequest *request)
     if(step < 1 || step > 1000 || count < 2 || count > SWEEP_MAX ||
        from < band->minimumFreq || from + step * (count - 1) > band->maximumFreq)
     {
-      request->send(400, "application/json", "{\"error\":\"bad scan range\"}");
+      request->send(400, "application/json", "{\"error\":\"扫描范围无效\"}");
       return;
     }
     if(!sweepRequest(from, step, count))
     {
-      request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+      request->send(409, "application/json", "{\"error\":\"收音机正在扫描\"}");
       return;
     }
   }
