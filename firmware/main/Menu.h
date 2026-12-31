@@ -114,6 +114,8 @@ int netRadioSelectedCategory();
 int netRadioCategoryCursor();
 int netRadioCategorySelection();
 void netRadioShowList(bool show);
+bool netRadioUpdateHoldProgress(unsigned char progress);
+unsigned char netRadioHoldProgress();
 void selectBand(uint8_t idx, bool drawLoadingSSB = true);
 int getTotalBands();
 int getTotalModes();

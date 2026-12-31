@@ -13,6 +13,7 @@ class ButtonTracker {
       bool wasShortPressed; // Released after >0.5s press
       bool isLongPressed;   // Still pressed after the configured hold interval
       bool wasLongPressed;  // Fires once per hold, including a delayed release sample
+      unsigned char holdProgress; // 0..99 before the hold fires; zero on release/consumption
     };
 
   ButtonTracker();

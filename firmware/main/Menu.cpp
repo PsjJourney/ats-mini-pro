@@ -869,8 +869,19 @@ static void doMenu(int16_t enc)
 static bool netRadioAnalogMuted = false;
 static bool netRadioBrowserVisible = false;
 static bool netRadioCategoryVisible = false;
-static int netRadioCategory = 0; // -1 is the Back row; 0 is favourites.
+static int netRadioCategory = 0; // -1: Back; 0: favourites; category count: Exit.
 static int categoryCursor = 0; // -1 is the Back row; >=0 indexes stations.
+static unsigned char netRadioHold = 0;
+
+unsigned char netRadioHoldProgress() { return netRadioHold; }
+bool netRadioUpdateHoldProgress(unsigned char progress)
+{
+  if(currentCmd != CMD_RADIO || (netRadioBrowserVisible &&
+      !netRadioCategoryVisible && categoryCursor < 0)) progress = 0;
+  const bool changed = netRadioHold != progress;
+  netRadioHold = progress;
+  return changed;
+}
 
 bool netRadioListMode() { return netRadioBrowserVisible; }
 bool netRadioCategoryMode() { return netRadioBrowserVisible && netRadioCategoryVisible; }
@@ -913,6 +924,16 @@ void netRadioPageLeave()
     if(muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH)) muteOn(MUTE_FORCE, true);
     else muteOn(MUTE_FORCE, false);
   }
+}
+
+static void netRadioExit()
+{
+  // The audio task restores analog audio after stopping the network stream.
+  // Always enqueue STOP, including when a PLAY is queued but not yet active.
+  // Keep the page open if the command queue cannot accept the stop request.
+  if(!radioStopRequest()) return;
+  netRadioPageLeave();
+  currentCmd = CMD_NONE;
 }
 
 static void clickMenu(int cmd, bool shortPress)
@@ -971,7 +992,7 @@ static void clickMenu(int cmd, bool shortPress)
 static void doRadioSelection(int16_t enc)
 {
   if(netRadioCategoryMode()) {
-    const int count = radioCategoryCount() + 1;
+    const int count = radioCategoryCount() + 2;
     netRadioCategory = (netRadioCategory + 1 + enc % count + count) % count - 1;
     categoryCursor = 0;
     return;
@@ -987,6 +1008,10 @@ static void doRadioSelection(int16_t enc)
 static void clickRadio(bool shortPress)
 {
   if(netRadioCategoryMode()) {
+    if(!shortPress || netRadioCategory == radioCategoryCount()) {
+      netRadioExit();
+      return;
+    }
     if(shortPress) {
       if(netRadioCategory < 0) {
         netRadioShowList(false);
@@ -1000,7 +1025,6 @@ static void clickRadio(bool shortPress)
         if(radioCategoryStationAt(netRadioSelectedCategory(), i) == current)
           categoryCursor = i;
     }
-    // Long press leaves this screen without changing the current stream.
     return;
   }
 
@@ -1135,7 +1159,6 @@ bool clickHandler(uint16_t cmd, bool shortPress)
     case CMD_SEEK:     clickSeek(shortPress);break;
     case CMD_SCAN:     clickScan(shortPress);break;
     case CMD_RADIO:
-      if(!shortPress && netRadioCategoryMode()) return false;
       clickRadio(shortPress);
       break;
     case CMD_FREQ:     return(clickFreq(shortPress));

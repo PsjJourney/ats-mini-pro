@@ -29,6 +29,8 @@ extern "C" const lv_font_t lv_font_cn_14;
 extern "C" const lv_font_t lv_font_cn_16;
 extern "C" const lv_font_t lv_font_cn_20;
 extern "C" const lv_font_t lv_font_radio_28;
+extern "C" const lv_font_t lv_font_radio_14;
+extern "C" const lv_font_t lv_font_radio_16;
 
 static const char *TAG = "ui";
 
@@ -81,6 +83,7 @@ static lv_obj_t *s_radioVolMax = nullptr;
 static lv_obj_t *s_radioBar     = nullptr;
 static lv_obj_t *s_radioBarFill = nullptr;
 static lv_obj_t *s_radioDivider = nullptr;
+static lv_obj_t *s_radioHold = nullptr;
 static lv_obj_t *s_radioHint[3] = {nullptr};
 static lv_obj_t *s_radioListTitle = nullptr;
 static lv_obj_t *s_radioRow[UI_MENU_ROWS] = {nullptr};
@@ -201,16 +204,17 @@ static void uiApplyTheme()
   lv_obj_set_style_text_color(s_lblSig, g_muted, 0);
   lv_obj_set_style_text_color(s_radioStation, g_text, 0);
   lv_obj_set_style_text_color(s_radioStatus, g_muted, 0);
-  lv_obj_set_style_text_color(s_radioTitle, g_text, 0);
-  for(auto o : s_radioHint) lv_obj_set_style_text_color(o, g_text, 0);
+  lv_obj_set_style_text_color(s_radioTitle, g_muted, 0);
+  for(auto o : s_radioHint) lv_obj_set_style_text_color(o, g_muted, 0);
   lv_obj_set_style_text_color(s_radioFavorite, g_accent, 0);
   lv_obj_set_style_text_color(s_radioVol, g_text, 0);
   lv_obj_set_style_text_color(s_radioVolValue, g_text, 0);
-  lv_obj_set_style_text_color(s_radioVolMax, g_text, 0);
+  lv_obj_set_style_text_color(s_radioVolMax, g_muted, 0);
   lv_obj_set_style_bg_color(s_radioPage, g_bg, 0);
   lv_obj_set_style_bg_color(s_radioBar, g_muted, 0);
   lv_obj_set_style_bg_color(s_radioBarFill, g_text, 0);
   lv_obj_set_style_bg_color(s_radioDivider, g_muted, 0);
+  if(s_radioHold) lv_obj_set_style_bg_color(s_radioHold, g_accent, 0);
   lv_obj_set_style_text_color(s_radioListTitle, g_accent, 0);
   lv_obj_set_style_text_color(s_radioListHint, g_muted, 0);
   lv_obj_set_style_text_color(s_sideTitle, g_accent, 0);
@@ -305,36 +309,36 @@ static void uiRadioHomeBuild()
   lv_obj_set_size(s_radioStation, PANEL_W - 16, 42);
   lv_obj_set_pos(s_radioStation, 8, 10);
 
-  s_radioTitle = mkLabel(s_radioPage, &lv_font_cn_16, g_text);
+  s_radioTitle = mkLabel(s_radioPage, &lv_font_cn_16, g_muted);
   lv_label_set_long_mode(s_radioTitle, LV_LABEL_LONG_DOT);
   lv_obj_set_size(s_radioTitle, 238, 22);
-  lv_obj_set_pos(s_radioTitle, 8, 60);
+  lv_obj_set_pos(s_radioTitle, 8, 54);
 
   s_radioFavorite = mkLabel(s_radioPage, &lv_font_cn_14, g_accent);
   lv_obj_set_size(s_radioFavorite, 60, 20);
   lv_obj_set_style_text_align(s_radioFavorite, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_pos(s_radioFavorite, 252, 60);
+  lv_obj_set_pos(s_radioFavorite, 252, 54);
 
   s_radioStatus = mkLabel(s_radioPage, &lv_font_cn_20, g_text);
   lv_label_set_long_mode(s_radioStatus, LV_LABEL_LONG_CLIP);
   lv_obj_set_size(s_radioStatus, 200, 28);
-  lv_obj_set_pos(s_radioStatus, 8, 90);
+  lv_obj_set_pos(s_radioStatus, 8, 84);
 
   s_radioVol = mkLabel(s_radioPage, &lv_font_cn_14, g_text);
   lv_label_set_text(s_radioVol, "音量");
-  lv_obj_set_pos(s_radioVol, 220, 100);
+  lv_obj_set_pos(s_radioVol, 220, 94);
   s_radioVolValue = mkLabel(s_radioPage, &lv_font_montserrat_28, g_text);
   lv_obj_set_size(s_radioVolValue, 42, 34);
   lv_obj_set_style_text_align(s_radioVolValue, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_set_pos(s_radioVolValue, 250, 85);
-  s_radioVolMax = mkLabel(s_radioPage, &lv_font_cn_14, g_text);
+  lv_obj_set_pos(s_radioVolValue, 250, 79);
+  s_radioVolMax = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
   lv_label_set_text(s_radioVolMax, "/63");
-  lv_obj_set_pos(s_radioVolMax, 292, 100);
+  lv_obj_set_pos(s_radioVolMax, 292, 94);
 
   s_radioBar = lv_obj_create(s_radioPage);
   lv_obj_remove_style_all(s_radioBar);
   lv_obj_set_size(s_radioBar, 92, 4);
-  lv_obj_set_pos(s_radioBar, 220, 115);
+  lv_obj_set_pos(s_radioBar, 220, 110);
   lv_obj_set_style_bg_color(s_radioBar, g_muted, 0);
   lv_obj_set_style_bg_opa(s_radioBar, LV_OPA_40, 0);
   lv_obj_clear_flag(s_radioBar, LV_OBJ_FLAG_SCROLLABLE);
@@ -351,9 +355,9 @@ static void uiRadioHomeBuild()
   lv_obj_set_style_bg_color(s_radioDivider, g_muted, 0);
   lv_obj_set_style_bg_opa(s_radioDivider, LV_OPA_60, 0);
 
-  const char *hints[] = {"旋转 音量", "短按 播放/停止", "长按 分类"};
+  const char *hints[] = {"旋转 音量", "短按 播放", "长按 分类"};
   for(int i = 0; i < 3; ++i) {
-    s_radioHint[i] = mkLabel(s_radioPage, &lv_font_cn_14, g_text);
+    s_radioHint[i] = mkLabel(s_radioPage, &lv_font_radio_14, g_muted);
     lv_label_set_long_mode(s_radioHint[i], LV_LABEL_LONG_CLIP);
     lv_obj_set_size(s_radioHint[i], 102, 18);
     lv_obj_set_pos(s_radioHint[i], 8 + i * 101, 128);
@@ -371,6 +375,10 @@ static void uiRadioHomeUpdate(int shown, RadioPlayState state, const char *name)
   else if(state == RADIO_PLAYING) { stateText = LV_SYMBOL_PLAY " 播放中"; stateColor = lv_color_make(100, 230, 180); }
   else if(state == RADIO_ERROR) { stateText = LV_SYMBOL_WARNING " 连接失败"; stateColor = lv_color_make(251, 146, 60); }
   if(radioMuted() && state == RADIO_PLAYING) stateText = LV_SYMBOL_MUTE " 静音";
+  const char *tap = state == RADIO_ERROR ? "短按 重试" :
+    (state == RADIO_CONNECTING ? "短按 取消" :
+     (state == RADIO_PLAYING ? "短按 停止" : "短按 播放"));
+  lv_label_set_text(s_radioHint[1], tap);
   lv_label_set_text(s_radioStation, name);
   lv_label_set_text(s_radioStatus, stateText);
   lv_obj_set_style_text_color(s_radioStatus, stateColor, 0);
@@ -381,6 +389,105 @@ static void uiRadioHomeUpdate(int shown, RadioPlayState state, const char *name)
   snprintf(vol, sizeof(vol), "%02u", level);
   lv_label_set_text(s_radioVolValue, vol);
   lv_obj_set_width(s_radioBarFill, (level * 92 + 31) / 63);
+}
+
+static void uiRadioListBuild()
+{
+  s_radioListTitle = mkLabel(s_radioPage, &lv_font_cn_20, g_accent);
+  lv_obj_set_width(s_radioListTitle, PANEL_W - 16);
+  lv_obj_set_pos(s_radioListTitle, 8, 2);
+  for(int i = 0; i < UI_MENU_ROWS; i++) {
+    s_radioRow[i] = mkLabel(s_radioPage, &lv_font_radio_16, g_text);
+    lv_label_set_long_mode(s_radioRow[i], LV_LABEL_LONG_DOT);
+    lv_obj_set_width(s_radioRow[i], PANEL_W - 24);
+    lv_obj_set_height(s_radioRow[i], 19);
+    lv_obj_set_pos(s_radioRow[i], 8, 26 + i * 19);
+    lv_obj_set_style_radius(s_radioRow[i], 3, 0);
+    lv_obj_set_style_pad_left(s_radioRow[i], 5, 0);
+  }
+  s_radioListHint = mkLabel(s_radioPage, &lv_font_radio_14, g_muted);
+  lv_label_set_long_mode(s_radioListHint, LV_LABEL_LONG_CLIP);
+  lv_obj_set_width(s_radioListHint, PANEL_W - 16);
+  lv_obj_set_pos(s_radioListHint, 8, 128);
+}
+
+static void uiRadioListUpdate(int current)
+{
+  const bool categories = netRadioCategoryMode();
+  const int entries = categories ? radioCategoryCount()
+                               : radioCategoryStationCount(netRadioSelectedCategory());
+  const int count = entries + (categories ? 2 : 1); // First row returns to the parent screen.
+  const int cursor = categories ? netRadioSelectedCategory() + 2 : netRadioCategoryCursor() + 1;
+  char listTitle[64];
+  if(categories) snprintf(listTitle, sizeof(listTitle), "分类  %d", radioStationCount());
+  else snprintf(listTitle, sizeof(listTitle), "%s  %d", radioCategoryName(netRadioSelectedCategory()), entries);
+  lv_label_set_text(s_radioListTitle, listTitle);
+  const int rows = UI_MENU_ROWS;
+  const int visible = count < rows ? count : rows;
+  int start = cursor - visible / 2;
+  if(start < 0) start = 0;
+  if(start > count - visible) start = count - visible;
+  for(int i = 0; i < rows; i++) {
+    if(i >= visible) {
+      lv_obj_add_flag(s_radioRow[i], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    const int position = start + i;
+    char row[112];
+    if(position == 0) {
+      snprintf(row, sizeof(row), LV_SYMBOL_LEFT " %s", categories ? "返回播放页" : "返回分类");
+    } else if(categories && position == radioCategoryCount() + 1) {
+      snprintf(row, sizeof(row), LV_SYMBOL_POWER " 退出网络电台");
+    } else if(categories) {
+      const int stationCount = radioCategoryStationCount(position - 2);
+      snprintf(row, sizeof(row), "%s  (%d)", radioCategoryName(position - 2), stationCount);
+    } else {
+      const int index = radioCategoryStationAt(netRadioSelectedCategory(), position - 1);
+      snprintf(row, sizeof(row), "%s%s%s", index == current && radioActive() ? LV_SYMBOL_PLAY " " : "  ",
+               radioStationFavorite(index) ? "* " : "", radioStationName(index));
+    }
+    lv_label_set_text(s_radioRow[i], row);
+    const bool sel = position == cursor;
+    lv_obj_set_style_bg_color(s_radioRow[i], g_accent, 0);
+    lv_obj_set_style_bg_opa(s_radioRow[i], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_text_color(s_radioRow[i], sel ? g_bg : g_text, 0);
+  }
+  const char *hint;
+  if(categories) {
+    hint = cursor == 0 ? "短按 返回播放页  长按 退出" :
+      (cursor == count - 1 ? "短按 退出网络电台" : "旋转 选择  短按 打开  长按 退出");
+  } else if(cursor == 0) {
+    hint = "旋转 选择  短按 返回分类";
+  } else {
+    const int selected = netRadioCategorySelection();
+    const bool playing = selected == current && radioActive();
+    hint = playing ? "短按 返回播放页  长按 收藏" : "旋转 选择  短按 播放  长按 收藏";
+    if(radioStationFavorite(selected))
+      hint = playing ? "短按 返回播放页  长按 取消收藏" : "短按 播放  长按 取消收藏";
+  }
+  lv_label_set_text(s_radioListHint, hint);
+}
+
+static void uiRadioHoldBuild()
+{
+  // Shared by playback and browser pages, just above the footer hints.
+  s_radioHold = lv_obj_create(s_radioPage);
+  lv_obj_remove_style_all(s_radioHold);
+  lv_obj_set_pos(s_radioHold, 8, 123);
+  lv_obj_set_size(s_radioHold, 0, 2);
+  lv_obj_set_style_bg_color(s_radioHold, g_accent, 0);
+  lv_obj_set_style_bg_opa(s_radioHold, LV_OPA_COVER, 0);
+  lv_obj_add_flag(s_radioHold, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void uiRadioHoldUpdate(unsigned char progress)
+{
+  if(progress) {
+    lv_obj_set_width(s_radioHold, (PANEL_W - 16) * progress / 100);
+    lv_obj_clear_flag(s_radioHold, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(s_radioHold, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 static void buildScreen()
@@ -485,22 +592,8 @@ static void buildScreen()
 
   uiRadioHomeBuild();
 
-  s_radioListTitle = mkLabel(s_radioPage, &lv_font_cn_20, g_accent);
-  lv_obj_set_width(s_radioListTitle, PANEL_W - 16);
-  lv_obj_set_pos(s_radioListTitle, 8, 2);
-  for(int i = 0; i < UI_MENU_ROWS; i++) {
-    s_radioRow[i] = mkLabel(s_radioPage, &lv_font_cn_16, g_text);
-    lv_label_set_long_mode(s_radioRow[i], LV_LABEL_LONG_DOT);
-    lv_obj_set_width(s_radioRow[i], PANEL_W - 24);
-    lv_obj_set_height(s_radioRow[i], 20);
-    lv_obj_set_pos(s_radioRow[i], 8, 26 + i * 20);
-    lv_obj_set_style_radius(s_radioRow[i], 3, 0);
-    lv_obj_set_style_pad_left(s_radioRow[i], 5, 0);
-  }
-  s_radioListHint = mkLabel(s_radioPage, &lv_font_cn_14, g_muted);
-  lv_label_set_long_mode(s_radioListHint, LV_LABEL_LONG_CLIP);
-  lv_obj_set_width(s_radioListHint, PANEL_W - 16);
-  lv_obj_set_pos(s_radioListHint, 8, 128);
+  uiRadioListBuild();
+  uiRadioHoldBuild();
   lv_obj_add_flag(s_radioPage, LV_OBJ_FLAG_HIDDEN);
 
   s_lblFreq = mkLabel(s_main, &lv_font_orbitron_54, g_text);
@@ -1219,51 +1312,13 @@ void uiTick(bool redraw)
     if(netRadioListMode()) {
       uiRadioHomeVisible(false);
       uiRadioListVisible(true);
-      const bool categories = netRadioCategoryMode();
-      const int entries = categories ? radioCategoryCount()
-                                   : radioCategoryStationCount(netRadioSelectedCategory());
-      const int count = entries + 1; // First row returns to the parent screen.
-      const int cursor = categories ? netRadioSelectedCategory() + 2 : netRadioCategoryCursor() + 1;
-      char listTitle[64];
-      if(categories) snprintf(listTitle, sizeof(listTitle), "分类  %d", radioStationCount());
-      else snprintf(listTitle, sizeof(listTitle), "%s  %d", radioCategoryName(netRadioSelectedCategory()), entries);
-      lv_label_set_text(s_radioListTitle, listTitle);
-      const int rows = UI_MENU_ROWS;
-      const int visible = count < rows ? count : rows;
-      int start = cursor - visible / 2;
-      if(start < 0) start = 0;
-      if(start > count - visible) start = count - visible;
-      for(int i = 0; i < rows; i++) {
-        if(i >= visible) {
-          lv_obj_add_flag(s_radioRow[i], LV_OBJ_FLAG_HIDDEN);
-          continue;
-        }
-        const int position = start + i;
-        char row[112];
-        if(position == 0) {
-          snprintf(row, sizeof(row), "返回");
-        } else if(categories) {
-          const int stationCount = radioCategoryStationCount(position - 2);
-          snprintf(row, sizeof(row), "%s  (%d)", radioCategoryName(position - 2), stationCount);
-        } else {
-          const int index = radioCategoryStationAt(netRadioSelectedCategory(), position - 1);
-          snprintf(row, sizeof(row), "%s%s%s", index == current ? LV_SYMBOL_PLAY " " : "  ",
-                   radioStationFavorite(index) ? "* " : "", radioStationName(index));
-        }
-        lv_label_set_text(s_radioRow[i], row);
-        const bool sel = position == cursor;
-        lv_obj_set_style_bg_color(s_radioRow[i], g_accent, 0);
-        lv_obj_set_style_bg_opa(s_radioRow[i], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(s_radioRow[i], sel ? g_bg : g_text, 0);
-      }
-      lv_label_set_text(s_radioListHint, categories
-        ? "旋转:选择  短按:打开/返回  长按:退出"
-        : "旋转:选择  短按:播放/返回  长按:收藏");
+      uiRadioListUpdate(current);
     } else {
       uiRadioListVisible(false);
       uiRadioHomeVisible(true);
       uiRadioHomeUpdate(shown, state, name);
     }
+    uiRadioHoldUpdate(netRadioHoldProgress());
     lvgl_port_unlock();
     return;
   }

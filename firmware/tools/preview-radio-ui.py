@@ -43,9 +43,23 @@ PREAMBLE = r'''
 #define TOP_H 24
 #define UI_MENU_ROWS 5
 extern "C" const lv_font_t lv_font_cn_14, lv_font_cn_16, lv_font_cn_20, lv_font_radio_28;
+extern "C" const lv_font_t lv_font_radio_14, lv_font_radio_16;
 static lv_color_t g_bg, g_text, g_accent, g_muted;
 static unsigned volume = 10;
 static bool muted = false, favorite = false;
+static bool categoryMode = true, active = true;
+static int category = -1, cursor = 0;
+bool netRadioCategoryMode() { return categoryMode; }
+int netRadioSelectedCategory() { return category; }
+int netRadioCategoryCursor() { return cursor; }
+int netRadioCategorySelection() { return cursor < 0 ? -1 : 0; }
+int radioCategoryCount() { return 2; }
+int radioStationCount() { return 1; }
+int radioCategoryStationCount(int c) { return c == -1 ? int(favorite) : 1; }
+int radioCategoryStationAt(int, int) { return 0; }
+const char *radioCategoryName(int c) { return c == -1 ? "收藏" : "央广"; }
+const char *radioStationName(int) { return "中国之声"; }
+bool radioActive() { return active; }
 enum RadioPlayState { RADIO_STOPPED, RADIO_CONNECTING, RADIO_PLAYING, RADIO_ERROR };
 bool radioMuted() { return muted; }
 bool radioStationFavorite(int) { return favorite; }
@@ -69,8 +83,28 @@ static void checkLabel(lv_obj_t *obj, bool scrolls = false) {
   const auto *font = lv_obj_get_style_text_font(obj, LV_PART_MAIN);
   lv_point_t text;
   lv_text_get_size(&text, lv_label_get_text(obj), font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  // Verify every codepoint resolves to an actual glyph (including fallbacks).
+  const unsigned char *ptr = (const unsigned char *)lv_label_get_text(obj);
+  while(*ptr) {
+    uint32_t cp = *ptr++;
+    int continuation = cp < 0x80 ? 0 : (cp < 0xe0 ? 1 : (cp < 0xf0 ? 2 : 3));
+    if(continuation) cp &= (1u << (6 - continuation)) - 1;
+    while(continuation--) cp = (cp << 6) | (*ptr++ & 0x3f);
+    lv_font_glyph_dsc_t glyph = {};
+    if(!lv_font_get_glyph_dsc(font, &glyph, cp, 0) || glyph.is_placeholder) {
+      fprintf(stderr, "Missing glyph U+%04X in %s\n", cp, lv_label_get_text(obj));
+      assert(false);
+    }
+  }
   assert(text.y <= lv_obj_get_height(obj));
   if(!scrolls) assert(text.x <= lv_obj_get_width(obj));
+}
+static void saveFrame(lv_display_t *display, const char *name) {
+  lv_obj_invalidate(lv_screen_active());
+  lv_refr_now(display);
+  auto filename = std::string(name) + ".rgb";
+  FILE *f = fopen(filename.c_str(), "wb"); assert(f);
+  assert(fwrite(pixels, 1, sizeof(pixels), f) == sizeof(pixels)); fclose(f);
 }
 int main() {
   lv_init();
@@ -96,31 +130,66 @@ int main() {
   lv_obj_set_pos(s_radioPage, 0, TOP_H);
   lv_obj_clear_flag(s_radioPage, LV_OBJ_FLAG_SCROLLABLE);
   uiRadioHomeBuild();
+  uiRadioListBuild();
+  uiRadioListVisible(false);
+  uiRadioHoldBuild();
   struct Scenario { const char *file; RadioPlayState state; unsigned vol; bool mute; const char *name; };
   Scenario cases[] = {
-    {"playing", RADIO_PLAYING, 10, false, "CNR-3 音乐之声"},
-    {"stopped", RADIO_STOPPED, 0, false, "CNR-3 音乐之声"},
-    {"connecting", RADIO_CONNECTING, 63, false, "CNR-3 音乐之声"},
-    {"error", RADIO_ERROR, 10, false, "CNR-3 音乐之声"},
-    {"muted", RADIO_PLAYING, 10, true, "CNR-3 音乐之声"},
+    {"playing", RADIO_PLAYING, 10, false, "中国之声"},
+    {"stopped", RADIO_STOPPED, 0, false, "中国之声"},
+    {"connecting", RADIO_CONNECTING, 63, false, "中国之声"},
+    {"error", RADIO_ERROR, 10, false, "中国之声"},
+    {"muted", RADIO_PLAYING, 10, true, "中国之声"},
     {"long-name", RADIO_PLAYING, 63, false, "中国香港/台湾 国际电台 音乐之声"},
   };
   for(auto &test : cases) {
     volume = test.vol; muted = test.mute;
     uiRadioHomeUpdate(0, test.state, test.name);
+    const char *expected = test.state == RADIO_ERROR ? "短按 重试" :
+      test.state == RADIO_CONNECTING ? "短按 取消" :
+      test.state == RADIO_PLAYING ? "短按 停止" : "短按 播放";
+    assert(strcmp(lv_label_get_text(s_radioHint[1]), expected) == 0);
     lv_obj_update_layout(screen);
     checkLabel(s_radioStation, true);
     checkLabel(s_radioTitle); checkLabel(s_radioStatus);
     checkLabel(s_radioVol); checkLabel(s_radioVolValue); checkLabel(s_radioVolMax);
     for(auto *hint : s_radioHint) checkLabel(hint);
     assert(lv_obj_get_width(s_radioBarFill) == int((volume * 92 + 31) / 63));
-    lv_obj_invalidate(screen);
-    lv_refr_now(display);
-    auto filename = std::string(test.file) + ".rgb";
-    FILE *f = fopen(filename.c_str(), "wb"); assert(f);
-    assert(fwrite(pixels, 1, sizeof(pixels), f) == sizeof(pixels)); fclose(f);
+    saveFrame(display, test.file);
   }
-  puts("6 LVGL states rendered; text bounds and volume endpoints passed");
+  uiRadioHomeUpdate(0, RADIO_STOPPED, "中国之声");
+  uiRadioHoldUpdate(50);
+  lv_obj_update_layout(screen);
+  assert(lv_obj_get_width(s_radioHold) == 152 && !lv_obj_has_flag(s_radioHold, LV_OBJ_FLAG_HIDDEN));
+  saveFrame(display, "hold-half");
+  uiRadioHoldUpdate(0);
+  assert(lv_obj_has_flag(s_radioHold, LV_OBJ_FLAG_HIDDEN));
+  uiRadioHomeVisible(false);
+  struct ListCase { const char *file; bool categories; int category, cursor; bool fav, playing; const char *hint; };
+  ListCase lists[] = {
+    {"categories", true, -1, 0, false, false, "旋转 选择  短按 打开  长按 退出"},
+    {"category-back", true, -2, 0, false, false, "短按 返回播放页  长按 退出"},
+    {"category-exit", true, 1, 0, false, false, "短按 退出网络电台"},
+    {"station-back", false, 0, -1, false, false, "旋转 选择  短按 返回分类"},
+    {"empty-favorites", false, -1, -1, false, false, "旋转 选择  短按 返回分类"},
+    {"station", false, 0, 0, false, false, "旋转 选择  短按 播放  长按 收藏"},
+    {"station-playing", false, 0, 0, false, true, "短按 返回播放页  长按 收藏"},
+    {"favorite-playing", false, -1, 0, true, true, "短按 返回播放页  长按 取消收藏"},
+    {"favorite-stopped", false, -1, 0, true, false, "短按 播放  长按 取消收藏"},
+  };
+  for(auto &test : lists) {
+    categoryMode = test.categories; category = test.category; cursor = test.cursor;
+    favorite = test.fav; active = test.playing;
+    uiRadioListVisible(true);
+    uiRadioListUpdate(active ? 0 : -1);
+    lv_obj_update_layout(screen);
+    checkLabel(s_radioListTitle); checkLabel(s_radioListHint);
+    assert(strcmp(lv_label_get_text(s_radioListHint), test.hint) == 0);
+    for(auto *row : s_radioRow)
+      if(!lv_obj_has_flag(row, LV_OBJ_FLAG_HIDDEN)) checkLabel(row);
+    saveFrame(display, test.file);
+  }
+  puts("16 LVGL states rendered; glyphs, text bounds, dynamic hints and hold/volume endpoints passed");
 }
 '''
 
@@ -130,7 +199,9 @@ def main():
     ui = (FIRMWARE / "main/Ui.cpp").read_text()
     widgets = ui[ui.index("static lv_obj_t *s_radioPage"):ui.index("// Instruments:")]
     code = PREAMBLE + widgets + "\n" + "\n".join(block(ui, marker) for marker in (
-        "static lv_obj_t *mkLabel(", "static void uiRadioHomeBuild()", "static void uiRadioHomeUpdate(")) + MAIN
+        "static lv_obj_t *mkLabel(", "static void uiRadioHomeBuild()", "static void uiRadioHomeUpdate(", "static void uiRadioListBuild()",
+        "static void uiRadioListUpdate(", "static void uiRadioHoldBuild()", "static void uiRadioHoldUpdate(",
+        "static void uiRadioHomeVisible(", "static void uiRadioListVisible(")) + MAIN
     (OUT / "preview.cpp").write_text(code)
     (OUT / "lv_conf.h").write_text('''#pragma once
 #define LV_CONF_H
@@ -157,7 +228,8 @@ set(LV_FETCH_DEPENDENCIES OFF CACHE BOOL "" FORCE)
 add_subdirectory("{FIRMWARE / 'managed_components/lvgl__lvgl'}" lvgl)
 add_executable(preview preview.cpp
   "{FIRMWARE / 'main/lv_font_cn_14.c'}" "{FIRMWARE / 'main/lv_font_cn_16.c'}"
-  "{FIRMWARE / 'main/lv_font_cn_20.c'}" "{FIRMWARE / 'main/lv_font_radio_28.c'}")
+  "{FIRMWARE / 'main/lv_font_cn_20.c'}" "{FIRMWARE / 'main/lv_font_radio_28.c'}"
+  "{FIRMWARE / 'main/lv_font_radio_14.c'}" "{FIRMWARE / 'main/lv_font_radio_16.c'}")
 target_link_libraries(preview PRIVATE lvgl::lvgl)
 target_compile_options(preview PRIVATE -UNDEBUG)
 ''')

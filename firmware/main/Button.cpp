@@ -58,6 +58,8 @@ ButtonTracker::State ButtonTracker::update(bool currentState, unsigned int debou
     result.isLongPressed = ((now - pressStartTime) >= longPressInterval);
     result.wasLongPressed = result.isLongPressed && !longPressReported;
     if(result.wasLongPressed) longPressReported = true;
+    if(!longPressReported && longPressInterval)
+      result.holdProgress = (now - pressStartTime) * 100 / longPressInterval;
   }
   return result;
 }

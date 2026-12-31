@@ -29,6 +29,8 @@ idf_component_register(
     "lv_font_cn_14.c"
     "lv_font_cn_16.c"
     "lv_font_cn_20.c"
+    "lv_font_radio_14.c"
+    "lv_font_radio_16.c"
     "lv_font_radio_28.c"
   INCLUDE_DIRS "."
   REQUIRES

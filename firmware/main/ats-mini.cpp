@@ -964,6 +964,8 @@ void loop()
     needRedraw = true;
   }
 
+  needRedraw |= netRadioUpdateHoldProgress(pb1st.holdProgress);
+
   // Service the network stream before any periodic work that can block the loop.
   radioTick();
 

@@ -52,6 +52,7 @@ int sleepModeIdx = 0;
 enum { SLEEP_LOCKED, SLEEP_UNLOCKED, SAVE_CUR_BAND, SAVE_ALL, ENCODER_PUSH_BUTTON };
 int cpuMHz = 80, sleepCalls = 0, playCalls = 0, stopCalls = 0;
 int selectedStation = 0, currentStation = -1, favoriteCalls = 0;
+bool stopAccepted = true;
 std::vector<int> favorites;
 uint8_t volume = 20, currentMode = 0;
 bool seekStop = false;
@@ -124,6 +125,8 @@ const char *radioStationName(int index) {
 }
 bool radioStationFavorite(int index) { return std::find(favorites.begin(), favorites.end(), index) != favorites.end(); }
 #define LV_SYMBOL_PLAY ">"
+#define LV_SYMBOL_LEFT "<"
+#define LV_SYMBOL_POWER "!"
 int radioCategoryStationCount(int category) { return category == -1 ? favorites.size() : 3; }
 int radioCategoryStationAt(int category, int position) {
   if(position < 0 || position >= radioCategoryStationCount(category)) return -1;
@@ -133,7 +136,7 @@ int radioCurrentStationIndex() { return currentStation; }
 int radioSelectedStation() { return selectedStation; }
 void radioSelectStation(int n) { selectedStation = n; }
 bool radioPlayStation(int n) { selectedStation = n; ++playCalls; return true; }
-bool radioStopRequest() { ++stopCalls; return true; }
+bool radioStopRequest() { ++stopCalls; return stopAccepted; }
 void radioToggleFavorite(int index) {
   ++favoriteCalls;
   auto it = std::find(favorites.begin(), favorites.end(), index);
@@ -255,7 +258,7 @@ int main() {
   currentCmd = CMD_RADIO;
   netRadioShowList(true);
   check(categoryDisplayCursor() == 1, "favorites is highlighted below Back on category entry");
-  check(renderRadioRow(true, 0) == "返回" && renderRadioRow(false, 0) == "返回",
+  check(renderRadioRow(true, 0) == "< 返回播放页" && renderRadioRow(false, 0) == "< 返回分类",
         "both list views render Back as the first row");
   check(renderRadioRow(true, 1) == "Favorites  (0)", "first category row after Back displays favorites");
   for(int category = 0; category < 6; ++category) {
@@ -271,7 +274,10 @@ int main() {
     netRadioCategoryVisible = true;
     doRadioSelection(1);
   }
-  check(categoryDisplayCursor() == 0, "category selection wraps to Back");
+  check(categoryDisplayCursor() == 7, "category selection reaches visible Exit row");
+  check(renderRadioRow(true, 7) == "! 退出网络电台", "last category row displays Exit");
+  doRadioSelection(1);
+  check(categoryDisplayCursor() == 0, "Exit wraps forward to Back");
   doRadioSelection(1);
   check(categoryDisplayCursor() == 1, "Back wraps forward to favorites");
 
@@ -430,6 +436,71 @@ int main() {
   sweepTickTime();
   check(sweepState == SWEEP_STOPPED && !sweepBusy() && rx.frequency == before,
         "running scan cancellation restores receiver and releases scanner");
+
+  // Explicit Exit and the existing category hold have the same audio semantics.
+  for(auto state : {RADIO_STOPPED, RADIO_CONNECTING, RADIO_PLAYING, RADIO_ERROR}) {
+    currentCmd = CMD_RADIO;
+    playState = state;
+    active = state == RADIO_PLAYING;
+    netRadioPageEnter();
+    netRadioShowList(true);
+    doRadioSelection(radioCategoryCount());
+    check(categoryDisplayCursor() == 7, "Exit can be selected with the encoder");
+    const int oldStop = stopCalls, oldPlay = playCalls;
+    ButtonTracker::State tap = {};
+    tap.wasClicked = true;
+    dispatchInput(tap);
+    check(currentCmd == CMD_NONE && !netRadioListMode() && stopCalls == oldStop + 1 &&
+          playCalls == oldPlay, "Exit queues stop even before a pending stream starts");
+  }
+  currentCmd = CMD_RADIO;
+  active = true;
+  netRadioPageEnter();
+  netRadioShowList(true);
+  doRadioSelection(radioCategoryCount());
+  stopAccepted = false;
+  clickRadio(true);
+  check(currentCmd == CMD_RADIO && netRadioCategoryMode(), "failed stop enqueue keeps Exit available for retry");
+  stopAccepted = true;
+  clickRadio(true);
+  check(currentCmd == CMD_NONE, "Exit retries successfully");
+  currentCmd = CMD_RADIO;
+  netRadioPageEnter();
+  netRadioShowList(true);
+  const int oldStop = stopCalls;
+  pressFor(650);
+  check(currentCmd == CMD_NONE && stopCalls == oldStop + 1, "category hold exits and stops once");
+
+  // Feedback uses the debounced hold clock, and disappears on release/consumption.
+  ButtonTracker feedback;
+  auto initial = feedback.update(true, 0, 500);
+  check(initial.holdProgress == 0, "hold starts at zero");
+  now_ms += 250;
+  auto halfway = feedback.update(true, 0, 500);
+  check(halfway.holdProgress == 50 && !halfway.wasLongPressed, "half hold produces 50 percent feedback");
+  currentCmd = CMD_RADIO;
+  netRadioShowList(false);
+  dispatchInput(halfway);
+  check(netRadioHoldProgress() == 50, "home displays hold progress through real dispatch");
+  auto release = feedback.update(false, 0, 500);
+  dispatchInput(release);
+  check(netRadioHoldProgress() == 0, "early release clears progress");
+  feedback.update(true, 0, 500);
+  now_ms += 500;
+  auto consumed = feedback.update(true, 0, 500);
+  dispatchInput(consumed);
+  check(consumed.wasLongPressed && netRadioCategoryMode() && netRadioHoldProgress() == 0,
+        "hold opens categories and clears feedback at the threshold");
+  now_ms += 500;
+  auto held = feedback.update(true, 0, 500);
+  check(held.holdProgress == 0 && !held.wasLongPressed, "continued hold never restarts progress");
+  favorites.clear();
+  clickRadio(true);
+  netRadioUpdateHoldProgress(50);
+  check(netRadioHoldProgress() == 0, "station Back has no misleading hold progress");
+  currentCmd = CMD_NONE;
+  netRadioUpdateHoldProgress(50);
+  check(netRadioHoldProgress() == 0, "progress hidden outside network radio");
 
   // Preserve level-triggered long-press semantics used by light-sleep wakeup.
   ButtonTracker button;
