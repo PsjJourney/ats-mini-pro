@@ -132,11 +132,17 @@ curl 'http://atsmini.local/api/radio'
 ```
 
 On the device, open **Menu → Net Radio**. The home page shows the current stream;
-rotate for volume, short-press to play/stop and long-press to open categories.
+rotate for volume, tap to play/stop and hold for 0.5 seconds to open categories.
+Rotation while holding the button is ignored; each hold performs only one action.
 In categories, rotate and short-press to open a list; in a station list, short-press
 plays the selection (or returns home if it is already playing) and long-press toggles
-the favourite marker. Long-press in categories exits the page. The catalogue contains
-144 entries, including the original stations; favourites are stored by URL-derived ID.
+the favourite marker. Both lists have a first **Back** row: short-press it to return
+from stations to categories, or from categories to the radio home, without changing
+playback. Empty favourites still show Back. Long-press in categories exits the page. The catalogue contains
+one entry, **中国之声** (Voice of China), in the 央广 category. The first boot of
+this catalogue revision clears the previous radio catalogue preferences, favourites
+and selected station. Other device settings are retained; new favourites persist
+across reboots.
 `action=categories` returns category counts and `action=list&category=N` filters the
 list (`-1` = favourites).
 

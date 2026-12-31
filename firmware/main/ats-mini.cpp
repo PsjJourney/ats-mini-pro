@@ -773,7 +773,8 @@ void loop()
   int16_t encCount = (int16_t)(encCounts & 0xFFFF);
   int16_t encCountAccel = (int16_t)(encCounts >> 16);
 
-  ButtonTracker::State pb1st = pb1.update(digitalRead(ENCODER_PUSH_BUTTON) == LOW);
+  ButtonTracker::State pb1st = pb1.update(digitalRead(ENCODER_PUSH_BUTTON) == LOW,
+    DEBOUNCE_INTERVAL, currentCmd == CMD_RADIO ? SHORT_PRESS_INTERVAL : LONG_PRESS_INTERVAL);
 
   // Periodically print status to remote interfaces
   serialTickTime(&Serial, &remoteSerialState, usbModeIdx);
@@ -802,8 +803,17 @@ void loop()
   // Block encoder rotation when in the locked sleep mode
   if(encCount && sleepOn() && sleepModeIdx==SLEEP_LOCKED) encCount = encCountAccel = 0;
 
+  // Radio has no push-and-rotate action. Ignore rotation during its button hold
+  // so an accidental encoder step cannot swallow the one-shot long press. Keep
+  // ignoring it until release even if the hold exits the radio page.
+  static bool radioButtonHeld = false;
+  if(currentCmd == CMD_RADIO && pb1st.isPressed) radioButtonHeld = true;
+  if(radioButtonHeld || (currentCmd == CMD_RADIO && pb1st.wasLongPressed))
+    encCount = encCountAccel = 0;
+  if(!pb1st.isPressed) radioButtonHeld = false;
+
   // Activate push and rotate mode (can span multiple loop iterations until the button is released)
-  if (encCount && pb1st.isPressed) pushAndRotate = true;
+  if (currentCmd != CMD_RADIO && encCount && pb1st.isPressed) pushAndRotate = true;
 
   // If push and rotate mode is active...
   if(pushAndRotate)
@@ -873,11 +883,14 @@ void loop()
       // Reset timeouts
       elapsedSleep = elapsedCommand = currentTime;
     }
-    else if(pb1st.isLongPressed)
+    else if(pb1st.wasLongPressed)
     {
       if(currentCmd == CMD_RADIO) {
-        // In the station browser, long press toggles the highlighted favourite.
-        clickHandler(currentCmd, false);
+        // A category-page long press exits; other radio views handle it locally.
+        if(!clickHandler(currentCmd, false)) {
+          currentCmd = CMD_NONE;
+          netRadioPageLeave();
+        }
         needRedraw = true;
         elapsedSleep = elapsedCommand = currentTime = millis();
       } else {

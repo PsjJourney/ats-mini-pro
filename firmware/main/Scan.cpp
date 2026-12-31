@@ -2,6 +2,8 @@
 #include "Utils.h"
 #include "Menu.h"
 #include "Ui.h"
+#include "Radio.h"
+#include <freertos/FreeRTOS.h>
 
 // Tuning delays after rx.setFrequency()
 #define TUNE_DELAY_DEFAULT 30
@@ -181,6 +183,7 @@ static volatile uint8_t  sweepState = SWEEP_IDLE;
 static volatile bool     sweepStopAsked = false;
 static volatile uint16_t sweepDone = 0;
 static uint16_t sweepFrom, sweepStep, sweepCount;
+static portMUX_TYPE sweepMux = portMUX_INITIALIZER_UNLOCKED;
 
 bool sweepBusy()             { return sweepState==SWEEP_PENDING || sweepState==SWEEP_RUNNING; }
 uint8_t  sweepGetState()     { return sweepState; }
@@ -190,26 +193,53 @@ uint16_t sweepGetCount()     { return sweepCount; }
 uint16_t sweepGetDone()      { return sweepDone; }
 uint8_t  sweepGetRSSI(int i) { return sweepRSSI[i]; }
 uint8_t  sweepGetSNR(int i)  { return sweepSNR[i]; }
-void sweepStop()             { if(sweepBusy()) sweepStopAsked = true; }
+void sweepStop()
+{
+  portENTER_CRITICAL(&sweepMux);
+  if(sweepBusy()) {
+    sweepStopAsked = true;
+    // No loop-side cleanup is needed until a sweep has started using the chip.
+    if(sweepState == SWEEP_PENDING) sweepState = SWEEP_STOPPED;
+  }
+  portEXIT_CRITICAL(&sweepMux);
+}
 
 // The caller checks that all frequencies are inside the current band
 bool sweepRequest(uint16_t from, uint16_t step, uint16_t count)
 {
-  if(sweepBusy() || !step || count<2 || count>SWEEP_MAX) return(false);
+  if(radioActive() || !step || count<2 || count>SWEEP_MAX) return(false);
+  portENTER_CRITICAL(&sweepMux);
+  if(sweepBusy()) {
+    portEXIT_CRITICAL(&sweepMux);
+    return false;
+  }
   sweepFrom = from;
   sweepStep = step;
   sweepCount = count;
   sweepDone = 0;
   sweepStopAsked = false;
   sweepState = SWEEP_PENDING;
+  portEXIT_CRITICAL(&sweepMux);
   return(true);
 }
 
 // Called from loop(). Returns true after a sweep, so that the screen gets redrawn.
 bool sweepTickTime()
 {
-  if(sweepState!=SWEEP_PENDING || radioActive()) return(false);
+  portENTER_CRITICAL(&sweepMux);
+  if(sweepState != SWEEP_PENDING) {
+    portEXIT_CRITICAL(&sweepMux);
+    return false;
+  }
+  // Playback may have started since the request was accepted. Do not leave a
+  // pending sweep blocking the API until the stream is stopped.
+  if(radioActive()) {
+    sweepState = SWEEP_STOPPED;
+    portEXIT_CRITICAL(&sweepMux);
+    return false;
+  }
   sweepState = SWEEP_RUNNING;
+  portEXIT_CRITICAL(&sweepMux);
 
   uiScanBusy();
   rx.setMaxDelaySetFrequency(currentMode == FM ? TUNE_DELAY_FM : TUNE_DELAY_AM_SSB);

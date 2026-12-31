@@ -1295,6 +1295,10 @@ static void webApiScan(AsyncWebServerRequest *request)
     sweepStop();
   else if(webParam(request, "from").length())
   {
+    if(radioActive()) {
+      request->send(409, "application/json", "{\"error\":\"网络电台正在播放\"}");
+      return;
+    }
     long from  = webParam(request, "from").toInt();
     long step  = webParam(request, "step").toInt();
     long count = webParam(request, "count").toInt();

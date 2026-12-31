@@ -8,13 +8,15 @@ ButtonTracker::ButtonTracker() {
 void ButtonTracker::reset() {
   lastState = false;
   lastStableState = false;
+  longPressReported = false;
   lastDebounceTime = millis();
   pressStartTime = 0;
 }
 
-ButtonTracker::State ButtonTracker::update(bool currentState, unsigned int debounceInterval) {
+ButtonTracker::State ButtonTracker::update(bool currentState, unsigned int debounceInterval,
+                                         unsigned int longPressInterval) {
   unsigned long now = millis();
-  State result = {false, false, false, false};
+  State result = {};
 
   // Debounce logic
   if (currentState != lastState) {
@@ -31,9 +33,13 @@ ButtonTracker::State ButtonTracker::update(bool currentState, unsigned int debou
       // Handle press start
       if (currentState) {
         pressStartTime = now;
+        longPressReported = false;
       } else { // Handle release
         unsigned long pressDuration = now - pressStartTime;
-        if (pressDuration < LONG_PRESS_INTERVAL) {
+        if (!longPressReported && pressDuration >= longPressInterval) {
+          result.wasLongPressed = true;
+          longPressReported = true;
+        } else if (!longPressReported) {
           if (pressDuration >= SHORT_PRESS_INTERVAL) {
             result.wasShortPressed = true;
           } else {
@@ -49,7 +55,9 @@ ButtonTracker::State ButtonTracker::update(bool currentState, unsigned int debou
 
   // Check for long press (still pressed)
   if (result.isPressed) {
-    result.isLongPressed = ((now - pressStartTime) >= LONG_PRESS_INTERVAL);
+    result.isLongPressed = ((now - pressStartTime) >= longPressInterval);
+    result.wasLongPressed = result.isLongPressed && !longPressReported;
+    if(result.wasLongPressed) longPressReported = true;
   }
   return result;
 }

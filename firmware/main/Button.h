@@ -11,16 +11,19 @@ class ButtonTracker {
       bool isPressed;       // Current pressed state (after debounce)
       bool wasClicked;      // Released after <0.5s press
       bool wasShortPressed; // Released after >0.5s press
-      bool isLongPressed;   // Still pressed after >2s
+      bool isLongPressed;   // Still pressed after the configured hold interval
+      bool wasLongPressed;  // Fires once per hold, including a delayed release sample
     };
 
   ButtonTracker();
   void reset();
-  State update(bool currentState, unsigned int debounceInterval = DEBOUNCE_INTERVAL);
+  State update(bool currentState, unsigned int debounceInterval = DEBOUNCE_INTERVAL,
+               unsigned int longPressInterval = LONG_PRESS_INTERVAL);
 
   private:
     bool lastState; // Last raw input state
     bool lastStableState; // Last debounced state
+    bool longPressReported;
     unsigned long lastDebounceTime;
     unsigned long pressStartTime;
 };

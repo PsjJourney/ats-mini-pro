@@ -178,6 +178,13 @@ void radioTask(void *)
       }
       lastLoop = now;
       audio.loop();
+      // HTTP/header/decoder failures can stop Audio without an EOF callback.
+      // Release the audio path so the UI can retry and analog controls work again.
+      if(!audio.isRunning() || playState == RADIO_ERROR) {
+        leaveNetworkAudio();
+        playState = RADIO_ERROR;
+        continue;
+      }
       // AudioI2S only reports the first decoded audio after headers and buffers arrive.
       // Keep CONNECTING distinct until actual encoded audio is available for playback.
       if(playState == RADIO_CONNECTING && audio.inBufferFilled() > 8192)
@@ -227,31 +234,32 @@ bool radioStopRequest()
 static void radioLoadCatalog()
 {
   if(catalogLoaded) return;
-  catalogLoaded = true;
-  if(radioPrefs.begin("radio", true, STORAGE_PARTITION)) {
-    size_t bytes = radioPrefs.getBytesLength("FavIDsV2");
-    const bool migrated = radioPrefs.getUChar("CatalogV", 0) >= 2;
-    if(migrated && bytes % sizeof(uint32_t) == 0 && bytes <= 1024) {
-      favoriteIds.resize(bytes / sizeof(uint32_t));
-      if(bytes) radioPrefs.getBytes("FavIDsV2", favoriteIds.data(), bytes);
-    } else {
-      // Migrate the original five-station bitmask by URL, never by list position.
-      const uint16_t legacy = radioPrefs.getUShort("Favorites", 0);
-      const char *legacyUrls[] = {
-        "http://ngcdn001.cnr.cn/live/zgzs/index.m3u8",
-        "http://ice2.somafm.com/groovesalad-128-mp3",
-        "http://ice2.somafm.com/dronezone-128-mp3",
-        "https://stream.radioparadise.com/mp3-192",
-        "https://dw.audiostream.io/dw/1002/mp3/64/dw-radio-english"
-      };
-      for(size_t i = 0; i < sizeof(legacyUrls) / sizeof(legacyUrls[0]); ++i)
-        if(legacy & (1U << i)) favoriteIds.push_back(radioStationId(legacyUrls[i]));
+  if(!radioPrefs.begin("radio", false, STORAGE_PARTITION)) return;
+
+  // Replace only the radio namespace. Wi-Fi, analog presets and UI settings
+  // belong to other namespaces and are not part of this catalogue reset.
+  if(radioPrefs.getUChar("CatalogV", 0) != RADIO_CATALOG_VERSION) {
+    favoriteIds.clear();
+    selectedStation = 0;
+    if(!radioPrefs.clear() ||
+       !radioPrefs.putUInt("SelectedV2", 0) ||
+       !radioPrefs.putUChar("CatalogV", RADIO_CATALOG_VERSION)) {
+      radioPrefs.end();
+      return; // Retry initialization if a storage write failed.
     }
-    selectedStation = radioPrefs.getUInt("SelectedV2",
-                      radioPrefs.getUChar("Selected", selectedStation));
-    radioPrefs.end();
+    esp_rom_printf("[radio] catalogue reset: %u station(s)\n", (unsigned)RADIO_CATALOG_COUNT);
   }
+
+  favoriteIds.clear();
+  const size_t bytes = radioPrefs.isKey("FavIDsV2") ? radioPrefs.getBytesLength("FavIDsV2") : 0;
+  if(bytes && bytes % sizeof(uint32_t) == 0 && bytes <= RADIO_CATALOG_COUNT * sizeof(uint32_t)) {
+    favoriteIds.resize(bytes / sizeof(uint32_t));
+    radioPrefs.getBytes("FavIDsV2", favoriteIds.data(), bytes);
+  }
+  selectedStation = radioPrefs.getUInt("SelectedV2", 0);
+  radioPrefs.end();
   if(selectedStation < 0 || selectedStation >= radioStationCount()) selectedStation = 0;
+  catalogLoaded = true;
 }
 
 void radioTick()
@@ -301,6 +309,12 @@ const char *radioStationName(int index)
 {
   if(index < 0 || index >= radioStationCount()) return "";
   return stations[index].name;
+}
+
+const char *radioStationCategoryName(int index)
+{
+  if(index < 0 || index >= radioStationCount()) return "网络电台";
+  return radioCategoryName(stations[index].group);
 }
 
 const char *radioStationUrl(int index)
@@ -363,9 +377,10 @@ void radioToggleFavorite(int index)
   if(it == favoriteIds.end()) favoriteIds.push_back(id);
   else favoriteIds.erase(it);
   if(radioPrefs.begin("radio", false, STORAGE_PARTITION)) {
-    radioPrefs.putBytes("FavIDsV2", favoriteIds.data(),
-                        favoriteIds.size() * sizeof(uint32_t));
-    radioPrefs.putUChar("CatalogV", 2);
+    if(favoriteIds.empty()) radioPrefs.remove("FavIDsV2");
+    else radioPrefs.putBytes("FavIDsV2", favoriteIds.data(),
+                             favoriteIds.size() * sizeof(uint32_t));
+    radioPrefs.putUChar("CatalogV", RADIO_CATALOG_VERSION);
     radioPrefs.putUInt("SelectedV2", selectedStation);
     radioPrefs.end();
   }
@@ -375,9 +390,10 @@ int radioCategoryCount() { return RADIO_GROUP_COUNT + 1; }
 
 const char *radioCategoryName(int category)
 {
-  static const char *names[] = {"收藏", "央广", "央视伴音", "中国香港/台湾",
-                                "国际电台", "华语与音乐"};
-  if(category < -1 || category >= radioCategoryCount()) return "";
+  static const char *names[] = {"收藏", "央广"};
+  static_assert(sizeof(names) / sizeof(names[0]) == RADIO_GROUP_COUNT + 1,
+                "Category names must match the catalogue groups");
+  if(category < -1 || category >= RADIO_GROUP_COUNT) return "";
   return names[category + 1];
 }
 

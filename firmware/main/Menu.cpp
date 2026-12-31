@@ -869,8 +869,8 @@ static void doMenu(int16_t enc)
 static bool netRadioAnalogMuted = false;
 static bool netRadioBrowserVisible = false;
 static bool netRadioCategoryVisible = false;
-static int netRadioCategory = 0;
-static int categoryCursor = 0;
+static int netRadioCategory = 0; // -1 is the Back row; 0 is favourites.
+static int categoryCursor = 0; // -1 is the Back row; >=0 indexes stations.
 
 bool netRadioListMode() { return netRadioBrowserVisible; }
 bool netRadioCategoryMode() { return netRadioBrowserVisible && netRadioCategoryVisible; }
@@ -879,6 +879,7 @@ int netRadioCategoryCursor() { return categoryCursor; }
 
 int netRadioCategorySelection()
 {
+  if(categoryCursor < 0) return -1;
   return radioCategoryStationAt(netRadioSelectedCategory(), categoryCursor);
 }
 
@@ -896,9 +897,9 @@ void netRadioPageEnter()
 {
   netRadioShowList(false);
   if(netRadioAnalogMuted) return;
-  // The Net Radio page is an exclusive audio mode: silence SI4732 immediately,
-  // even before the user starts a network stream.
-  muteOn(MUTE_FORCE, true);
+  // Silence analog audio on entry, but preserve the shared amplifier when a
+  // network stream has already been started through HTTP.
+  if(!radioActive()) muteOn(MUTE_FORCE, true);
   netRadioAnalogMuted = true;
 }
 
@@ -907,7 +908,7 @@ void netRadioPageLeave()
   netRadioBrowserVisible = false;
   if(!netRadioAnalogMuted) return;
   netRadioAnalogMuted = false;
-  // If a network stream is still running, leave the shared amplifier muted.
+  // A running network stream retains ownership of the shared amplifier.
   if(!radioActive()) {
     if(muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH)) muteOn(MUTE_FORCE, true);
     else muteOn(MUTE_FORCE, false);
@@ -970,15 +971,14 @@ static void clickMenu(int cmd, bool shortPress)
 static void doRadioSelection(int16_t enc)
 {
   if(netRadioCategoryMode()) {
-    const int count = radioCategoryCount();
-    netRadioCategory = (netRadioCategory + enc % count + count) % count;
+    const int count = radioCategoryCount() + 1;
+    netRadioCategory = (netRadioCategory + 1 + enc % count + count) % count - 1;
     categoryCursor = 0;
     return;
   }
   if(netRadioListMode()) {
-    const int count = radioCategoryStationCount(netRadioSelectedCategory());
-    if(count > 0)
-      categoryCursor = (categoryCursor + enc % count + count) % count;
+    const int count = radioCategoryStationCount(netRadioSelectedCategory()) + 1;
+    categoryCursor = (categoryCursor + 1 + enc % count + count) % count - 1;
     return;
   }
   radioSelectStation(radioSelectedStation() + enc);
@@ -988,10 +988,14 @@ static void clickRadio(bool shortPress)
 {
   if(netRadioCategoryMode()) {
     if(shortPress) {
+      if(netRadioCategory < 0) {
+        netRadioShowList(false);
+        return;
+      }
       netRadioCategoryVisible = false;
       const int count = radioCategoryStationCount(netRadioSelectedCategory());
       const int current = radioCurrentStationIndex();
-      categoryCursor = 0;
+      categoryCursor = count > 0 ? 0 : -1;
       for(int i = 0; i < count; ++i)
         if(radioCategoryStationAt(netRadioSelectedCategory(), i) == current)
           categoryCursor = i;
@@ -1003,13 +1007,13 @@ static void clickRadio(bool shortPress)
   if(netRadioListMode()) {
     const int selected = netRadioCategorySelection();
     if(selected < 0) {
-      netRadioCategoryVisible = true; // Empty category: short press returns.
+      // Back never changes playback or favourites, including in an empty list.
+      if(shortPress) netRadioCategoryVisible = true;
       return;
     }
     radioSelectStation(selected);
     if(shortPress) {
-      if(radioCurrentStationIndex() == selected &&
-         (radioActive() || radioPlayState() == RADIO_ERROR)) {
+      if(radioCurrentStationIndex() == selected && radioActive()) {
         netRadioShowList(false); // Already playing: one-button way back home.
       } else {
         radioPlayStation(selected);
@@ -1017,6 +1021,9 @@ static void clickRadio(bool shortPress)
       }
     } else {
       radioToggleFavorite(selected);
+      // Removing the last favourite must leave the cursor on a valid row.
+      const int count = radioCategoryStationCount(netRadioSelectedCategory());
+      if(categoryCursor >= count) categoryCursor = count - 1;
     }
     return;
   }

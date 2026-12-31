@@ -28,6 +28,7 @@ const char *radioLastUrl();
 // Built-in station catalogue and favourites (persisted in the settings partition).
 int radioStationCount();
 const char *radioStationName(int index);
+const char *radioStationCategoryName(int index);
 const char *radioStationUrl(int index);
 bool radioStationFavorite(int index);
 int radioSelectedStation();
@@ -37,7 +38,7 @@ bool radioPlayStation(int index);
 void radioCycleStation(int delta);
 void radioToggleFavorite(int index);
 
-// Category browser: category -1 is the favourite list, 0..4 are built-in groups.
+// Category browser: category -1 is the favourite list, 0 is China National Radio.
 int radioCategoryCount();
 const char *radioCategoryName(int category);
 int radioCategoryStationCount(int category);
