@@ -249,7 +249,10 @@ window.NetRadio = (() => {
     }
     function checkSwitch() {
         if(!switching) return;
-        if(expectedExit!==null && !network()&&!r.exiting&&!r.pending&&r.completed>=expectedExit){switching=false;switchFailed=false;host.refreshControls();}
+        // A stale status captured before exit may arrive after the device has
+        // already acknowledged it (or moved back to network playback). Once the
+        // exit command is completed, release the switching lock regardless of mode.
+        if(expectedExit!==null && !r.exiting&&!r.pending&&r.completed>=expectedExit){switching=false;switchFailed=false;host.refreshControls();}
         else if(r.commandError || Date.now()-switchStarted>7000) switchFailed=true;
     }
     function backToPlayer() { $('network-deck').scrollTop=0; $('net-main').focus({preventScroll:true}); }

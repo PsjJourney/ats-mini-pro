@@ -600,6 +600,9 @@ void netRadioV2Tick()
   load();
   const bool active = radioActive();
   const RadioPlayState ps = radioPlayState();
+  // A failed stream releases audio (active=false) but leaves playState at
+  // RADIO_ERROR. Treat that as stopped so stop/exit can still be acknowledged.
+  const bool stopped = !active && (ps == RADIO_STOPPED || ps == RADIO_ERROR);
 
   if(active && !networkMode) {
     // Device UI may start playback directly; mirror it into the shared mode.
@@ -614,6 +617,7 @@ void netRadioV2Tick()
         pending = false;
         stopping = false;
         exiting = false;
+        commandError = "";
         completed = requested;
         if(active) {
           const char *url = radioLastUrl();
@@ -622,10 +626,12 @@ void netRadioV2Tick()
         }
       } else if(millis() - actionStart > NR_EXIT_TIMEOUT) {
         pending = false;
+        stopping = false;
+        exiting = false;
         commandError = "play_rejected";
         completed = requested;
       }
-    } else if(!active && ps == RADIO_STOPPED) {
+    } else if(stopped) {
       if(pendingAction == NR_EXIT) {
         restoreAnalog();
         networkMode = false;
@@ -633,10 +639,18 @@ void netRadioV2Tick()
       pending = false;
       stopping = false;
       exiting = false;
+      commandError = "";
       completed = requested;
     } else if(millis() - actionStart > NR_EXIT_TIMEOUT) {
-      if(pendingAction == NR_EXIT) commandError = "stop_timeout";
-      else if(pendingAction == NR_STOP) commandError = "stop_failed";
+      // Never leave pending/exiting latched: the Web view would block all
+      // controls permanently, making "retry switch" impossible.
+      if(active) radioStopRequest();
+      else if(pendingAction == NR_EXIT) { restoreAnalog(); networkMode = false; }
+      pending = false;
+      stopping = false;
+      exiting = false;
+      commandError = (pendingAction == NR_EXIT) ? "stop_timeout" : "stop_failed";
+      completed = requested;
     }
   }
 
@@ -696,7 +710,7 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
   if(action == "mute") {
     const bool desired = param(request, "value") == "1";
     if(radioMuted() != desired) radioToggleMute();
-    ++completed; requested = completed;
+    ++requested; completed = requested;
     sendStatus(request, 200);
     return true;
   }
@@ -709,7 +723,7 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     volume = level;
     if(radioMuted()) radioSetMute(false);
     radioSetVolume(level);
-    ++completed; requested = completed;
+    ++requested; completed = requested;
     sendStatus(request, 200);
     return true;
   }
@@ -737,9 +751,13 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     return true;
   }
   if(action == "stop" || action == "exit") {
-    if(!radioActive() && !pending && (action == "stop" ? networkMode : !networkMode)) {
+    const RadioPlayState ps = radioPlayState();
+    const bool stopped = !radioActive() && (ps == RADIO_STOPPED || ps == RADIO_ERROR);
+    if(stopped && (action == "exit" || networkMode)) {
+      // Also recovers a pending/exiting state left by an earlier failed stop.
       if(action == "exit") { restoreAnalog(); networkMode = false; }
-      ++completed; requested = completed;
+      pending = false; stopping = false; exiting = false; commandError = "";
+      ++requested; completed = requested;
       sendStatus(request, 200);
       return true;
     }

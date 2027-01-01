@@ -542,6 +542,152 @@ int main() {
 '''
 
 
+V2_STUBS = r'''
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+unsigned long now_ms = 0;
+unsigned long millis() { return now_ms; }
+enum RadioPlayState { RADIO_STOPPED = 0, RADIO_CONNECTING, RADIO_PLAYING, RADIO_ERROR };
+enum NrAction : uint8_t { NR_PLAY, NR_STOP, NR_EXIT };
+#define NR_EXIT_TIMEOUT 5000
+#define NR_CMD_ACK_MS 120
+#define NR_RECENT_LIMIT 16
+struct String {
+  std::string v;
+  String() = default;
+  String(const char *s) : v(s ? s : "") {}
+  String &operator=(const char *s) { v = s ? s : ""; return *this; }
+  bool operator==(const char *s) const { return v == (s ? s : ""); }
+  const char *c_str() const { return v.c_str(); }
+};
+struct AsyncWebServerRequest { int status = 0; };
+void sendStatus(AsyncWebServerRequest *r, int code = 200) { r->status = code; }
+void sendError(AsyncWebServerRequest *r, int code, const char *) { r->status = code; }
+static uint32_t revision = 1;
+static std::vector<int> entries;
+static std::vector<uint32_t> recentIds;
+static int currentStation = -1, lastSuccessfulStation = -1, selected = 0;
+static bool networkMode = false, stopping = false, exiting = false, pending = false;
+static uint32_t requested = 0, completed = 0, actionStart = 0;
+static String commandError;
+static NrAction pendingAction = NR_STOP;
+static uint8_t savedAnalogVolume = 0;
+static bool savedAnalogMuted = false, analogSaved = false;
+static uint32_t lastPlayingId = 0;
+uint8_t volume = 20;
+bool mutedFlag = false, radioActiveFlag = false, stopSent = false;
+RadioPlayState playState = RADIO_STOPPED;
+int stopCalls = 0;
+void load() {}
+void savePrefs() {}
+void pushUnique(std::vector<uint32_t> &list, uint32_t id, size_t limit) {
+  list.erase(std::remove(list.begin(), list.end(), id), list.end());
+  list.insert(list.begin(), id);
+  if(list.size() > limit) list.resize(limit);
+}
+int findEntry(const char *) { return -1; }
+uint32_t hashUrl(const char *) { return 0; }
+bool radioActive() { return radioActiveFlag; }
+RadioPlayState radioPlayState() { return playState; }
+const char *radioLastUrl() { return ""; }
+bool radioMuted() { return mutedFlag; }
+void radioSetMute(bool value) { mutedFlag = value; }
+void radioSetVolume(uint8_t) {}
+bool radioStopRequest() { ++stopCalls; stopSent = true; return true; }
+'''
+
+
+V2_TESTS = r'''
+int v2Failures = 0, v2Checks = 0;
+void v2Check(bool condition, const char *name) {
+  ++v2Checks;
+  if(!condition) { ++v2Failures; std::printf("FAIL: %s\n", name); }
+}
+void v2Reset() {
+  networkMode = false; stopping = false; exiting = false; pending = false;
+  requested = 0; completed = 0; actionStart = now_ms; commandError = "";
+  pendingAction = NR_STOP; analogSaved = false; savedAnalogMuted = false;
+  radioActiveFlag = false; playState = RADIO_STOPPED; stopSent = false; stopCalls = 0;
+}
+int main() {
+  int failures = 0, checks = 0;
+
+  // Failed stream leaves RADIO_ERROR with audio released; exit must still complete.
+  v2Reset();
+  now_ms = 1000; networkMode = true; analogSaved = true; mutedFlag = true;
+  pending = true; stopping = true; exiting = true; pendingAction = NR_EXIT;
+  requested = 10; completed = 7; commandError = "stop_timeout"; actionStart = now_ms;
+  playState = RADIO_ERROR;
+  now_ms += NR_CMD_ACK_MS; netRadioV2Tick();
+  v2Check(!pending && !stopping && !exiting && !networkMode, "exit completes after stream error");
+  v2Check(completed == requested && commandError == "", "exit after stream error clears stale error");
+  v2Check(!analogSaved && !mutedFlag, "exit restores analog volume and mute");
+
+  // Stop must acknowledge a failed stream while keeping network mode.
+  v2Reset();
+  now_ms = 2000; networkMode = true; pending = true; stopping = true;
+  pendingAction = NR_STOP; requested = 4; completed = 2; actionStart = now_ms;
+  playState = RADIO_ERROR;
+  now_ms += NR_CMD_ACK_MS; netRadioV2Tick();
+  v2Check(!pending && !stopping && networkMode, "stop after stream error keeps network mode");
+  v2Check(completed == requested && commandError == "", "stop acknowledgement advances completed");
+
+  // A stop that never arrives must not latch pending/exiting forever.
+  v2Reset();
+  now_ms = 3000; networkMode = true; pending = true; stopping = true; exiting = true;
+  pendingAction = NR_EXIT; requested = 6; completed = 3; actionStart = now_ms;
+  radioActiveFlag = true; playState = RADIO_CONNECTING;
+  now_ms += NR_CMD_ACK_MS; netRadioV2Tick();
+  v2Check(pending && exiting, "exit waits for stop acknowledgement");
+  now_ms += NR_EXIT_TIMEOUT + 1; netRadioV2Tick();
+  v2Check(!pending && !stopping && !exiting, "exit timeout unblocks controls");
+  v2Check(commandError == "stop_timeout" && completed == requested, "exit timeout reports error and completes");
+  v2Check(stopSent && stopCalls == 1, "exit timeout re-queues stop");
+
+  v2Reset();
+  now_ms = 4000; networkMode = true; pending = true; stopping = true;
+  pendingAction = NR_STOP; requested = 8; completed = 5; actionStart = now_ms;
+  radioActiveFlag = true; playState = RADIO_PLAYING;
+  now_ms += NR_EXIT_TIMEOUT + 1; netRadioV2Tick();
+  v2Check(!pending && !stopping && commandError == "stop_failed" && completed == requested,
+          "stop timeout unblocks controls");
+
+  // A repeated exit request recovers a pending state immediately once audio is gone.
+  v2Reset();
+  now_ms = 5000; networkMode = true; pending = true; stopping = true; exiting = true;
+  requested = 12; completed = 7; commandError = "stop_timeout"; playState = RADIO_ERROR;
+  AsyncWebServerRequest req;
+  v2Check(v2HandleStopExit(&req, "exit") && req.status == 200, "retry exit returns 200 when stopped");
+  v2Check(!pending && !stopping && !exiting && !networkMode && commandError == "",
+          "retry exit clears latched state");
+  v2Check(requested == 13 && completed == 13, "retry exit keeps counters monotonic");
+  v2Check(stopCalls == 0, "retry exit does not queue another stop when already stopped");
+
+  failures = v2Failures; checks = v2Checks;
+  std::printf("%d checks, %d failures\n", checks, failures);
+  return failures ? 1 : 0;
+}
+'''
+
+
+def v2_source():
+    api = read("NetRadioApi.cpp")
+    return "\n".join([
+        V2_STUBS,
+        block(api, "void rememberAnalog()"),
+        block(api, "void restoreAnalog()"),
+        block(api, "void setPending("),
+        block(api, "void netRadioV2Tick()"),
+        "bool v2HandleStopExit(AsyncWebServerRequest *request, const String &action) {\n"
+        + block(api, '  if(action == "stop" || action == "exit")') + "\n  return false;\n}",
+        V2_TESTS,
+    ])
+
+
 def source():
     menu, main, radio, scan = map(read, ("Menu.cpp", "ats-mini.cpp", "Radio.cpp", "Scan.cpp"))
     handler = block(menu, "bool clickHandler(")
@@ -584,7 +730,8 @@ if __name__ == "__main__":
     if not compiler:
         raise SystemExit("A C++17 compiler is required (set CXX).")
     with tempfile.TemporaryDirectory(prefix="ats-radio-test-") as temporary:
-        cpp, exe = Path(temporary) / "radio.cpp", Path(temporary) / "radio-test"
-        cpp.write_text(source())
-        subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", str(cpp), "-o", str(exe)], check=True)
-        subprocess.run([str(exe)], check=True)
+        for name, text in (("radio", source()), ("v2", v2_source())):
+            cpp, exe = Path(temporary) / (name + ".cpp"), Path(temporary) / name
+            cpp.write_text(text)
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", str(cpp), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
