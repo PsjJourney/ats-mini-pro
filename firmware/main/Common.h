@@ -246,6 +246,7 @@ void netRequestConnect();
 void netReconnectAsync();   // reconnect WiFi in a background task (non-blocking, for wake)
 void ntpSyncAsync();        // periodic NTP sync in a background task
 void netTickTime();
+String netDiagnosticsJSON(); // read-only HTTP/serial network and heap snapshot
 
 // Ble.cpp
 void bleInit(uint8_t bleMode);

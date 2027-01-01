@@ -79,7 +79,12 @@ void digitalWrite(int pin, int value) { if(pin == PIN_AMP_EN) ampEnabled = value
 void pinMode(int,int) {}
 void setCpuFrequencyMhz(int mhz) { cpuMHz = mhz; }
 int getCpuFrequencyMhz() { return cpuMHz; }
-struct Wifi { int status() { return WL_CONNECTED; } void setSleep(bool) {} } WiFi;
+enum { NET_OFF, NET_SYNC, NET_CONNECT };
+struct Wifi {
+  bool powerSave = true;
+  int status() { return WL_CONNECTED; }
+  void setSleep(bool value) { powerSave = value; }
+} WiFi;
 void audio_eof_stream(const char *);
 struct Audio {
   bool running = false, connectOK = true, failOnLoop = false, eofOnLoop = false;
@@ -364,11 +369,13 @@ int main() {
   dacPowered = true;
   audio.running = true;
   playState = RADIO_CONNECTING;
+  wifiModeIdx = NET_CONNECT;
   audio.failOnLoop = true; // Audio stopped after an HTTP/header/decoder error.
   playbackTick();
   check(playState == RADIO_ERROR && !active && !dacPowered,
         "asynchronous playback failure releases audio path and reports error");
   check(cpuMHz == 80 && ampEnabled, "failure outside radio page restores analog path");
+  check(!WiFi.powerSave, "stopping network playback keeps HTTP modem sleep disabled");
 
   currentCmd = CMD_RADIO;
   active = true;

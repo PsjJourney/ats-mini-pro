@@ -106,7 +106,8 @@ void leaveNetworkAudio()
   }
   active = false;
   playState = RADIO_STOPPED;
-  WiFi.setSleep(true);
+  // Keep modem sleep disabled when the device is serving the Web interface.
+  WiFi.setSleep(wifiModeIdx == NET_OFF || wifiModeIdx == NET_SYNC);
 
   // Restore the SI4732 analog path after the network DAC has been powered down,
   // but keep it silenced while the Net Radio browser page is still open.

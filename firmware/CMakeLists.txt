@@ -16,3 +16,6 @@ idf_build_set_property(COMPILE_OPTIONS "-Wno-error" APPEND)
 # move IDF console off USB, or drive the Remote protocol over WiFi/BLE instead of USB.
 
 project(ats-mini-pro)
+
+# Keep the registry component intact; build a narrowly patched copy instead.
+include(cmake/asynctcp-reuseaddr.cmake)

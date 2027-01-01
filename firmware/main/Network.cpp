@@ -17,6 +17,13 @@
 #include <NTPClient.h>
 #include <ESPmDNS.h>
 #include <memory>
+#include <atomic>
+#include <mutex>
+#include "esp_heap_caps.h"
+#include "esp_event.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include <lwip/stats.h>
 
 #define CONNECT_TIME  3000  // Time of inactivity to start connecting WiFi
 
@@ -33,8 +40,48 @@ static const int   apClients = 3;       // Maximum simultaneous connected client
 
 static uint16_t ajaxInterval = 2500;
 
-static bool itIsTimeToWiFi = false; // TRUE: Need to connect to WiFi
-static uint32_t connectTime = millis();
+static std::atomic<bool> itIsTimeToWiFi{false}; // TRUE: Need to connect to WiFi
+static std::atomic<uint32_t> connectTime{0};
+
+// Serialize lifecycle changes and NTP socket access across loop/wake tasks.
+static std::recursive_mutex networkMutex;
+static std::atomic<bool> reconnecting{false}, s_ntpSyncing{false};
+static std::atomic<uint32_t> networkGeneration{0}, networkInitCount{0};
+static std::atomic<uint32_t> reconnectGeneration{0};
+static std::atomic<uint32_t> reconnectFailures{0}, webStarts{0}, routeRegistrations{0};
+static std::atomic<bool> webWanted{false};
+static std::atomic<uint32_t> webRetryTime{0}, webStartFailures{0};
+
+// Low-overhead USB console diagnostics: HTTP may be unreachable while Wi-Fi and the
+// listener are still alive, so these counters never depend on network I/O.
+static std::atomic<uint32_t> netTickCount{0}, httpRequestCount{0}, wifiEventCount{0};
+static uint32_t netStatTime = 0;
+static bool netEventsRegistered = false;
+
+// Recover a stalled Wi-Fi unicast path only while a web client is actively using the device.
+static std::atomic<uint32_t> httpLastMs{0}, httpActiveUntil{0}, wdLastTryMs{0}, wdReconnects{0};
+// Experimental STA->AP unicast keepalive while a web client is active.
+static uint32_t netKeepaliveMs = 0;
+static std::atomic<uint32_t> kaOk{0}, kaFail{0};
+
+static void netWifiEventHandler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+  (void)arg;
+  ++wifiEventCount;
+  const unsigned t = (unsigned)(esp_timer_get_time() / 1000);
+  if(base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    const wifi_event_sta_disconnected_t *ev = (const wifi_event_sta_disconnected_t *)data;
+    esp_rom_printf("[netev] t=%u STA_DISCONNECTED reason=%d\n", t, ev ? (int)ev->reason : -1);
+  } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_BEACON_TIMEOUT) {
+    esp_rom_printf("[netev] t=%u STA_BEACON_TIMEOUT\n", t);
+  } else if(base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+    esp_rom_printf("[netev] t=%u STA_CONNECTED\n", t);
+  } else if(base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    esp_rom_printf("[netev] t=%u STA_GOT_IP\n", t);
+  } else {
+    esp_rom_printf("[netev] t=%u event=%d\n", t, (int)id);
+  }
+}
 
 // Settings
 String loginUsername = "";
@@ -42,6 +89,45 @@ String loginPassword = "";
 
 // AsyncWebServer object on port 80
 AsyncWebServer server(80);
+
+static const char *netPsName(wifi_ps_type_t ps)
+{
+  switch(ps) {
+    case WIFI_PS_NONE: return "none";
+    case WIFI_PS_MIN_MODEM: return "min";
+    case WIFI_PS_MAX_MODEM: return "max";
+    default: return "?";
+  }
+}
+
+static void netDiagTick()
+{
+  const uint32_t now = millis();
+  if(now - netStatTime < 5000) return;
+  netStatTime = now;
+  wifi_ps_type_t ps = WIFI_PS_NONE;
+  esp_wifi_get_ps(&ps);
+  uint16_t aid = 0;
+  esp_wifi_sta_get_aid(&aid);
+  wifi_ap_record_t ap;
+  const bool apOk = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  esp_rom_printf("[netstat] t=%u ticks=%u http=%u ev=%u wifi=%d rssi=%d listen=%d init=%u "
+    "link(r=%u,d=%u) ip(r=%u,d=%u) icmp(r=%u,d=%u) tcp(r=%u,x=%u,e=%u,me=%u) heap=%u/%u "
+    "ps=%s aid=%u ch=%u bw=%u ax=%d ka=%u/%u wd=%u\n",
+    (unsigned)now, (unsigned)netTickCount.load(), (unsigned)httpRequestCount.load(),
+    (unsigned)wifiEventCount.load(), WiFi.status() == WL_CONNECTED ? 2 : -1,
+    (int)WiFi.RSSI(), server.state() == LISTEN ? 1 : 0, (unsigned)networkInitCount.load(),
+    (unsigned)lwip_stats.link.recv, (unsigned)lwip_stats.link.drop,
+    (unsigned)lwip_stats.ip.recv, (unsigned)lwip_stats.ip.drop,
+    (unsigned)lwip_stats.icmp.recv, (unsigned)lwip_stats.icmp.drop,
+    (unsigned)lwip_stats.tcp.recv, (unsigned)lwip_stats.tcp.xmit,
+    (unsigned)lwip_stats.tcp.err, (unsigned)lwip_stats.tcp.memerr,
+    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+    netPsName(ps), (unsigned)aid, apOk ? (unsigned)ap.primary : 0,
+    apOk ? (unsigned)ap.bandwidth : 0, apOk ? (int)ap.phy_11ax : -1,
+    (unsigned)kaOk.load(), (unsigned)kaFail.load(), (unsigned)wdReconnects.load());
+}
 
 // NTP Client to get time
 WiFiUDP ntpUDP;
@@ -96,12 +182,53 @@ void netRequestConnect()
 
 void netTickTime()
 {
+  ++netTickCount;
+  netDiagTick();
+  // A stalled AP<->STA unicast path can freeze all HTTP requests while Wi-Fi stays
+  // "connected" and the listener stays alive. Reconnect only when a web client was
+  // recently active, no request has arrived for 30s, and audio streaming is idle.
+  const uint32_t now = millis();
+  if(webWanted && httpLastMs.load() && now < httpActiveUntil.load() &&
+     (now - httpLastMs.load()) > 30000 && (now - wdLastTryMs.load()) > 45000 &&
+     WiFi.status() == WL_CONNECTED && !reconnecting && !radioActive())
+  {
+    wdLastTryMs = now;
+    ++wdReconnects;
+    esp_rom_printf("[netwd] t=%u noHttp=%u activeLeft=%u count=%u reconnect\n",
+      (unsigned)now, (unsigned)(now - httpLastMs.load()),
+      (unsigned)(httpActiveUntil.load() - now), (unsigned)wdReconnects.load());
+    netReconnectAsync();
+  }
+  // Experimental STA->AP unicast keepalive: test whether the AP stops
+  // delivering downlink unicast after a period without uplink unicast traffic.
+  if(webWanted && WiFi.status() == WL_CONNECTED && now < httpActiveUntil.load() &&
+     (now - netKeepaliveMs) >= 5000)
+  {
+    netKeepaliveMs = now;
+    IPAddress gw = WiFi.gatewayIP();
+    if(gw) {
+      std::unique_lock<std::recursive_mutex> lock(networkMutex, std::try_to_lock);
+      if(lock.owns_lock()) {
+        if(ntpUDP.beginPacket(gw, 9)) {
+          ntpUDP.write(0);
+          if(ntpUDP.endPacket() == 1) ++kaOk;
+          else ++kaFail;
+        } else ++kaFail;
+      }
+    }
+  }
   // Connect to WiFi if requested
   if(itIsTimeToWiFi && ((millis() - connectTime) > CONNECT_TIME))
   {
-    netInit(wifiModeIdx);
-    connectTime = millis();
-    itIsTimeToWiFi = false;
+    netReconnectAsync();
+  }
+  if(webWanted && millis() - webRetryTime.load() > CONNECT_TIME) {
+    std::unique_lock<std::recursive_mutex> lock(networkMutex, std::try_to_lock);
+    if(lock.owns_lock() && webWanted) {
+      webRetryTime = millis();
+      if(server.state() != LISTEN)
+        webInit(); // Retry a transient bind/allocation failure without cycling Wi-Fi.
+    }
   }
 }
 
@@ -110,18 +237,29 @@ void netTickTime()
 // netInit made the encoder freeze for a couple of seconds while WiFi came up.
 static void netReconnectTask(void *arg)
 {
-  netInit(wifiModeIdx, false);
+  {
+    std::lock_guard<std::recursive_mutex> lock(networkMutex);
+    // A later stop or explicit mode change cancels a queued wake reconnect.
+    if(networkGeneration.load() == reconnectGeneration.load())
+      netInit(wifiModeIdx, false);
+    reconnecting = false;
+  }
   vTaskDelete(NULL);
 }
 
 void netReconnectAsync()
 {
   itIsTimeToWiFi = false;   // don't also let netTickTime() fire a loop-side netInit
-  xTaskCreatePinnedToCore(netReconnectTask, "netReconn", 8192, NULL, 1, NULL, 0);
+  reconnectGeneration = networkGeneration.load();
+  if(reconnecting.exchange(true)) return;
+  if(xTaskCreatePinnedToCore(netReconnectTask, "netReconn", 8192, NULL, 1, NULL, 0) != pdPASS) {
+    reconnecting = false;
+    ++reconnectFailures;
+    netRequestConnect(); // Retry later rather than silently losing wake connectivity.
+  }
 }
 
 // Periodic NTP sync, offloaded so the UDP round-trip doesn't briefly stall the loop.
-static volatile bool s_ntpSyncing = false;
 static void ntpSyncTask(void *arg)
 {
   ntpSyncTime();
@@ -131,8 +269,7 @@ static void ntpSyncTask(void *arg)
 
 void ntpSyncAsync()
 {
-  if(s_ntpSyncing) return;
-  s_ntpSyncing = true;
+  if(s_ntpSyncing.exchange(true)) return;
   if(xTaskCreatePinnedToCore(ntpSyncTask, "ntpSync", 4096, NULL, 1, NULL, 0) != pdPASS)
     s_ntpSyncing = false;
 }
@@ -171,10 +308,17 @@ char *getWiFiIPAddress()
 //
 void netStop()
 {
+  std::lock_guard<std::recursive_mutex> lock(networkMutex);
+  ++networkGeneration;
+  itIsTimeToWiFi = false;
   // Do not tear down WiFi underneath an active stream. Light-sleep stops radio first.
   if(radioActive()) return;
+  webWanted = false;
   wifi_mode_t mode = WiFi.getMode();
 
+  // AsyncTCP end() needs the TCP/IP task even if there is no listener yet.
+  // The initial netInit calls here before WiFi has ever initialized that task.
+  if(routeRegistrations.load()) server.end();
   MDNS.end();
 
   // If network connection up, shut it down
@@ -193,9 +337,23 @@ void netStop()
 //
 void netInit(uint8_t netMode, bool showStatus)
 {
+  std::lock_guard<std::recursive_mutex> lock(networkMutex);
+  ++networkInitCount;
+  if(!netEventsRegistered) {
+    esp_event_handler_instance_t wifiInst = NULL, ipInst = NULL;
+    esp_err_t err1 = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+      netWifiEventHandler, NULL, &wifiInst);
+    esp_err_t err2 = esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID,
+      netWifiEventHandler, NULL, &ipInst);
+    netEventsRegistered = (err1 == ESP_OK && err2 == ESP_OK);
+    esp_rom_printf("[netev] handlers=%d err=%d/%d\n", (int)netEventsRegistered, (int)err1, (int)err2);
+  }
   if(radioActive()) return;
   // Always disable WiFi first
   netStop();
+  // Configure before starting STA: Arduino 3.3.5 setSleep() applies the previous
+  // cached value when STA is already running. STA startup applies this new value.
+  WiFi.setSleep(netMode == NET_OFF || netMode == NET_SYNC);
 
   switch(netMode)
   {
@@ -220,37 +378,32 @@ void netInit(uint8_t netMode, bool showStatus)
       break;
   }
 
-  // Initialize WiFi and try connecting to a network
-  if(netMode>NET_AP_ONLY && wifiConnect())
-  {
-    // Let user see connection status if successful
-    if(netMode!=NET_SYNC && showStatus) delay(2000);
+  const bool connected = netMode > NET_AP_ONLY && wifiConnect();
+  ntpClient.setUpdateInterval(5*60*1000);
 
-    // NTP time updates will happen every 5 minutes
-    ntpClient.setUpdateInterval(5*60*1000);
-
-    // Get NTP time from the network
-    clockReset();
-    for(int j=0 ; j<10 ; j++)
-      if(ntpSyncTime()) break; else delay(500);
+  // Sync-only deliberately has no Web service and disconnects after synchronizing.
+  if(netMode == NET_SYNC) {
+    if(connected) {
+      for(int j = 0; j < 10; ++j) {
+        if(ntpSyncTime()) break;
+        delay(500);
+      }
+    }
+    netStop();
+    return;
   }
 
-  // If only connected to sync...
-  if(netMode==NET_SYNC)
-  {
-    // Drop network connection
-    WiFi.disconnect(true);
-    WiFi.mode(WIFI_MODE_NULL);
-  }
-  else
-  {
-    // Initialize web server for remote configuration
-    webInit();
-
-    // Initialize mDNS
-    MDNS.begin("atsmini"); // Set the hostname to "atsmini.local"
-    MDNS.addService("http", "tcp", 80);
-  }
+  // Bring HTTP online before any NTP/DNS wait. Failed time sync must not gate HTTP.
+  webWanted = true;
+  webInit();
+  MDNS.begin("atsmini");
+  MDNS.addService("http", "tcp", 80);
+  if(connected) ntpSyncAsync();
+  esp_rom_printf("[web] init=%u routes=%u starts=%u listening=%d heap=%u largest=%u\n",
+    (unsigned)networkInitCount.load(), (unsigned)routeRegistrations.load(),
+    (unsigned)webStarts.load(), server.state() == LISTEN,
+    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
 }
 
 //
@@ -266,6 +419,7 @@ bool ntpIsAvailable()
 //
 bool ntpSyncTime()
 {
+  std::lock_guard<std::recursive_mutex> lock(networkMutex);
   if(WiFi.status()==WL_CONNECTED)
   {
     ntpClient.update();
@@ -308,15 +462,16 @@ static bool wifiInitAP()
 //
 static bool wifiConnect()
 {
+  Preferences networkPrefs;
   String status = "正在连接 WiFi...";
 
   // Clean credentials
   wifiMulti.APlistClean();
 
   // Get the preferences
-  prefs.begin("network", true, STORAGE_PARTITION);
-  loginUsername = prefs.getString("loginusername", "");
-  loginPassword = prefs.getString("loginpassword", "");
+  networkPrefs.begin("network", true, STORAGE_PARTITION);
+  loginUsername = networkPrefs.getString("loginusername", "");
+  loginPassword = networkPrefs.getString("loginpassword", "");
 
   // Try connecting to known WiFi networks
   for(int j=0 ; (j<3) ; j++)
@@ -325,15 +480,15 @@ static bool wifiConnect()
     sprintf(nameSSID, "wifissid%d", j+1);
     sprintf(namePASS, "wifipass%d", j+1);
 
-    String ssid = prefs.getString(nameSSID, "");
-    String password = prefs.getString(namePASS, "");
+    String ssid = networkPrefs.getString(nameSSID, "");
+    String password = networkPrefs.getString(namePASS, "");
 
     if(ssid != "")
       wifiMulti.addAP(ssid.c_str(), password.c_str());
   }
 
   // Done with preferences
-  prefs.end();
+  networkPrefs.end();
 
   drawScreen(status.c_str());
 
@@ -361,8 +516,32 @@ static bool wifiConnect()
 //
 // Initialize internal web server
 //
+static void webStart()
+{
+  server.begin();
+  webRetryTime = millis();
+  if(server.state() == LISTEN) ++webStarts;
+  else ++webStartFailures;
+}
+
 static void webInit()
 {
+  // Handler ownership lasts for the server lifetime, across end()/begin().
+  // Never append another set on Wi-Fi mode changes or sleep/wake.
+  static bool registered = false;
+  if(registered) {
+    webStart();
+    return;
+  }
+  // Count every HTTP request that actually reaches the server and keep the
+  // web-client active window fresh for the stalled-unicast watchdog.
+  server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
+    const uint32_t now = millis();
+    ++httpRequestCount;
+    httpLastMs = now;
+    httpActiveUntil = now + 600000;
+    next();
+  });
   server.on("/memory", HTTP_ANY, [] (AsyncWebServerRequest *request) {
     request->send(200, "text/html", webMemoryPage());
   });
@@ -376,6 +555,9 @@ static void webInit()
 
   // API endpoint: GET /api/status
   server.on("/api/status", HTTP_GET, webApiStatus);
+  server.on("/api/diagnostics", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "application/json", netDiagnosticsJSON());
+  });
   server.on("/api/radio", HTTP_ANY, webApiRadio);
 
   // API endpoint: GET/POST /api/seek
@@ -413,16 +595,19 @@ static void webInit()
   // This method saves configuration form contents
   server.on("/setconfig", HTTP_ANY, webSetConfig);
 
-  // Start web server
-  server.begin();
+  registered = true;
+  ++routeRegistrations;
+  // Start web server; begin can be retried without rebuilding the handler table.
+  webStart();
 }
 
 void webSetConfig(AsyncWebServerRequest *request)
 {
+  Preferences networkPrefs;
   uint32_t prefsSave = 0;
 
   // Start modifying preferences
-  prefs.begin("network", false, STORAGE_PARTITION);
+  networkPrefs.begin("network", false, STORAGE_PARTITION);
 
   // Save user name and password
   if(request->hasParam("username", true) && request->hasParam("password", true))
@@ -430,8 +615,8 @@ void webSetConfig(AsyncWebServerRequest *request)
     loginUsername = request->getParam("username", true)->value();
     loginPassword = request->getParam("password", true)->value();
 
-    prefs.putString("loginusername", loginUsername);
-    prefs.putString("loginpassword", loginPassword);
+    networkPrefs.putString("loginusername", loginUsername);
+    networkPrefs.putString("loginpassword", loginPassword);
   }
 
   // Save SSIDs and their passwords
@@ -447,8 +632,8 @@ void webSetConfig(AsyncWebServerRequest *request)
     {
       String ssid = request->getParam(nameSSID, true)->value();
       String pass = request->getParam(namePASS, true)->value();
-      prefs.putString(nameSSID, ssid);
-      prefs.putString(namePASS, pass);
+      networkPrefs.putString(nameSSID, ssid);
+      networkPrefs.putString(namePASS, pass);
       haveSSID |= ssid != "" && pass != "";
     }
   }
@@ -476,7 +661,7 @@ void webSetConfig(AsyncWebServerRequest *request)
   prefsSave |= SAVE_SETTINGS;
 
   // Done with the preferences
-  prefs.end();
+  networkPrefs.end();
 
   // Save preferences immediately
   prefsRequestSave(prefsSave, true);
@@ -677,14 +862,15 @@ static const String webMemoryPage()
 
 const String webConfigPage()
 {
-  prefs.begin("network", true, STORAGE_PARTITION);
-  String ssid1 = prefs.getString("wifissid1", "");
-  String pass1 = prefs.getString("wifipass1", "");
-  String ssid2 = prefs.getString("wifissid2", "");
-  String pass2 = prefs.getString("wifipass2", "");
-  String ssid3 = prefs.getString("wifissid3", "");
-  String pass3 = prefs.getString("wifipass3", "");
-  prefs.end();
+  Preferences networkPrefs;
+  networkPrefs.begin("network", true, STORAGE_PARTITION);
+  String ssid1 = networkPrefs.getString("wifissid1", "");
+  String pass1 = networkPrefs.getString("wifipass1", "");
+  String ssid2 = networkPrefs.getString("wifissid2", "");
+  String pass2 = networkPrefs.getString("wifipass2", "");
+  String ssid3 = networkPrefs.getString("wifissid3", "");
+  String pass3 = networkPrefs.getString("wifipass3", "");
+  networkPrefs.end();
 
   return webPage(
 "<H1>ATS-Mini 配置</H1>"
@@ -773,6 +959,49 @@ static String jsonEscape(const String &str)
   result.replace("\r", "\\r");
   result.replace("\t", "\\t");
   return result;
+}
+
+String netDiagnosticsJSON()
+{
+  const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  wifi_ps_type_t ps = WIFI_PS_NONE;
+  esp_wifi_get_ps(&ps);
+  uint16_t aid = 0;
+  esp_wifi_sta_get_aid(&aid);
+  wifi_ap_record_t ap;
+  const bool apOk = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  char data[1024];
+  snprintf(data, sizeof(data),
+    "{\"uptimeMs\":%lu,\"internalFree\":%u,\"internalMin\":%u,\"internalLargest\":%u,"
+    "\"psramFree\":%u,\"psramLargest\":%u,\"networkInits\":%u,\"reconnectTaskFailures\":%u,"
+    "\"routeRegistrations\":%u,\"webStarts\":%u,\"webStartFailures\":%u,\"webListening\":%s,\"reconnecting\":%s,"
+    "\"ntpSyncing\":%s,\"wifiStatus\":%d,\"ip\":\"%s\",\"sleeping\":%s,\"sleepMode\":%u,"
+    "\"httpRequests\":%u,\"wifiEvents\":%u,\"netTicks\":%u,\"linkRecv\":%u,\"linkDrop\":%u,"
+    "\"ipRecv\":%u,\"ipDrop\":%u,\"icmpRecv\":%u,\"icmpDrop\":%u,\"tcpRecv\":%u,"
+    "\"tcpXmit\":%u,\"tcpErr\":%u,\"tcpMemerr\":%u,\"psMode\":\"%s\",\"aid\":%u,"
+    "\"apChannel\":%u,\"apBw\":%u,\"ap11ax\":%d,\"wdReconnects\":%u,"
+    "\"kaOk\":%u,\"kaFail\":%u}",
+    (unsigned long)millis(), (unsigned)heap_caps_get_free_size(caps),
+    (unsigned)heap_caps_get_minimum_free_size(caps),
+    (unsigned)heap_caps_get_largest_free_block(caps),
+    (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
+    (unsigned)networkInitCount.load(), (unsigned)reconnectFailures.load(),
+    (unsigned)routeRegistrations.load(), (unsigned)webStarts.load(),
+    (unsigned)webStartFailures.load(),
+    server.state() == LISTEN ? "true" : "false", reconnecting ? "true" : "false",
+    s_ntpSyncing ? "true" : "false", (int)getWiFiStatus(),
+    WiFi.localIP().toString().c_str(), sleepOn() ? "true" : "false", (unsigned)sleepModeIdx,
+    (unsigned)httpRequestCount.load(), (unsigned)wifiEventCount.load(),
+    (unsigned)netTickCount.load(), (unsigned)lwip_stats.link.recv, (unsigned)lwip_stats.link.drop,
+    (unsigned)lwip_stats.ip.recv, (unsigned)lwip_stats.ip.drop,
+    (unsigned)lwip_stats.icmp.recv, (unsigned)lwip_stats.icmp.drop,
+    (unsigned)lwip_stats.tcp.recv, (unsigned)lwip_stats.tcp.xmit,
+    (unsigned)lwip_stats.tcp.err, (unsigned)lwip_stats.tcp.memerr,
+    netPsName(ps), (unsigned)aid, apOk ? (unsigned)ap.primary : 0,
+    apOk ? (unsigned)ap.bandwidth : 0, apOk ? (int)ap.phy_11ax : -1,
+    (unsigned)wdReconnects.load(), (unsigned)kaOk.load(), (unsigned)kaFail.load());
+  return String(data);
 }
 
 //

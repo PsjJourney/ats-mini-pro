@@ -104,6 +104,7 @@ All endpoints return the status JSON (or `{"error": …}`).
 | Endpoint | Params |
 |----------|--------|
 | `GET /api/status` | — |
+| `GET /api/diagnostics` | Network lifecycle, listener state and internal/PSRAM heap metrics; see [Web recovery](docs/web-recovery.md) |
 | `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `action=stop`, `action=next`, `action=prev`, `action=favorite&index=N`, `action=list&category=N`, `action=categories`, or no params for status |
 | `GET/POST /api/tune` | `freq=N` (band units: FM 10 kHz, AM/SSB kHz) |
 | `GET/POST /api/mode` | `dir=up\|down` |

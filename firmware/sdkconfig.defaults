@@ -20,6 +20,11 @@ CONFIG_FREERTOS_HZ=1000
 # --- Console over USB Serial/JTAG (device is 303a:1001) ---
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
+# Web listener must rebind while previous clients are closing after reconnect.
+CONFIG_LWIP_SO_REUSE=y
+# Serial diagnostics print lwIP link/IP/ICMP/TCP counters (Network.cpp).
+CONFIG_LWIP_STATS=y
+
 # --- CPU / Flash ---
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80

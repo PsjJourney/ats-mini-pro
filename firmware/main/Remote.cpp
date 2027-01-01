@@ -4,6 +4,9 @@
 #include "Menu.h"
 #include "Draw.h"
 #include "Remote.h"
+#include <fcntl.h>
+#include <unistd.h>
+#include "driver/usb_serial_jtag.h"
 
 
 static uint8_t char2nibble(char key)
@@ -422,6 +425,14 @@ int remoteDoCommand(Stream* stream, RemoteState* state, char key)
         event |= REMOTE_PREFS;
       break;
 
+    case '?': // Network/heap diagnostics, even if HTTP is unreachable.
+      stream->println(netDiagnosticsJSON());
+      break;
+
+    case '!': // Recover networking using the existing mode (no preference changes).
+      netReconnectAsync();
+      break;
+
     case 'T':
       stream->println(switchThemeEditor(!switchThemeEditor()) ? "Theme editor enabled" : "Theme editor disabled");
       break;
@@ -443,10 +454,33 @@ int remoteDoCommand(Stream* stream, RemoteState* state, char key)
 
 int serialDoCommand(Stream* stream, RemoteState* state, uint8_t usbMode)
 {
-  if(usbMode == USB_OFF) return 0;
-
-  if (Serial.available())
-    return remoteDoCommand(stream, state, Serial.read());
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG && !ARDUINO_USB_CDC_ON_BOOT
+  // This build leaves Arduino Serial on UART; USB belongs to the IDF console.
+  // Poll its existing VFS without installing a competing USB driver.
+  static const int consoleFd = fileno(stdin);
+  static const bool consoleReady = [] {
+    const int flags = fcntl(consoleFd, F_GETFL);
+    // IDF 5.3's basic USB VFS reads the FIFO without waiting, but O_NONBLOCK
+    // skips that read and only checks the (absent) driver's ring buffer.
+    // If an interrupt driver is installed, its reads require O_NONBLOCK.
+    const int rxFlags = usb_serial_jtag_is_driver_installed() ? flags | O_NONBLOCK : flags & ~O_NONBLOCK;
+    const bool ready = flags >= 0 && fcntl(consoleFd, F_SETFL, rxFlags) == 0;
+    esp_rom_printf("[usb] maintenance console fd=%d ready=%d\n", consoleFd, ready);
+    return ready;
+  }();
+  char consoleKey;
+  if(consoleReady && read(consoleFd, &consoleKey, 1) == 1) {
+    if(consoleKey == '?') esp_rom_printf("%s\n", netDiagnosticsJSON().c_str());
+    else if(consoleKey == '!') netReconnectAsync();
+  }
+#endif
+  if(Serial.available()) {
+    const char key = Serial.read();
+    // Local maintenance remains available if normal USB receiver control is off.
+    // It neither changes saved settings nor enables the other control commands.
+    if(usbMode != USB_OFF || key == '?' || key == '!')
+      return remoteDoCommand(stream, state, key);
+  }
   return 0;
 }
 
