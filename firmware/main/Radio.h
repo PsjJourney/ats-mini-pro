@@ -20,6 +20,7 @@ typedef enum {
 RadioPlayState radioPlayState();
 bool radioMuted();
 void radioToggleMute();
+void radioSetMute(bool value);
 void radioSetVolume(uint8_t volume0To63);
 const char *radioStationName();
 const char *radioStreamTitle();

@@ -9,6 +9,7 @@
 #include "Menu.h"
 #include "Ui.h"
 #include "Radio.h"
+#include "NetRadioApi.h"
 #include <functional>
 
 //
@@ -932,6 +933,7 @@ static void netRadioExit()
   // Always enqueue STOP, including when a PLAY is queued but not yet active.
   // Keep the page open if the command queue cannot accept the stop request.
   if(!radioStopRequest()) return;
+  netRadioV2NotifyAnalog();
   netRadioPageLeave();
   currentCmd = CMD_NONE;
 }

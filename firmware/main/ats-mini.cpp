@@ -17,6 +17,7 @@
 #include "Ble.h"
 #include "Ui.h"
 #include "Radio.h"
+#include "NetRadioApi.h"
 
 // Forward declarations for file-local functions (the Arduino .ino preprocessor used to
 // auto-generate these; ESP-IDF compiles this as a plain .cpp so we declare them here).
@@ -968,6 +969,7 @@ void loop()
 
   // Service the network stream before any periodic work that can block the loop.
   radioTick();
+  netRadioV2Tick();
 
   // Disable commands control
   if((currentTime - elapsedCommand) > ELAPSED_COMMAND)

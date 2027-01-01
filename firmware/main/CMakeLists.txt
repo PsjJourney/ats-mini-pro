@@ -14,6 +14,7 @@ idf_component_register(
     "Layout-Default.cpp"
     "Layout-SMeter.cpp"
     "Menu.cpp"
+    "NetRadioApi.cpp"
     "Network.cpp"
     "Remote.cpp"
     "Radio.cpp"

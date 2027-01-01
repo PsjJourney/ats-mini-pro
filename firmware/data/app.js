@@ -107,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initScope();
     setControlsEnabled(false);
     initTabs();
+    window.NetRadio?.init(netRadioAdapter);
     // Canvases take the space the layout leaves them, so redraw whenever that changes
     const resized = new ResizeObserver(() => { drawHistory(); drawScope(); });
     ['spectrum', 'history'].forEach(id => resized.observe($(id)));
@@ -318,22 +319,25 @@ function setOnline(value) {
             '未连接收音机。显示上次接收的数值，正在自动重试。';
     }
     setControlsEnabled(value);
+    window.NetRadio?.setOnline(value);
 }
 
 function setControlsEnabled(enabled) {
     const ssb = status && /SB$/.test(status.mode);
+    const blocked = Boolean(window.NetRadio?.analogBlocked?.());
+    const disabled = !enabled || blocked || isSeeking;
     document.querySelectorAll('[data-ctl], [data-mem], .memory-list button').forEach(el => {
-        el.disabled = !enabled || isSeeking || el.hasAttribute('data-unavailable');
+        el.disabled = disabled || el.hasAttribute('data-unavailable');
     });
-    $('frequency-value').setAttribute('aria-disabled', String(!enabled || isSeeking));
-    if (!enabled || isSeeking) closeFrequencyEditor();
+    $('frequency-value').setAttribute('aria-disabled', String(disabled));
+    if (disabled) closeFrequencyEditor();
     updateMute();
-    $('scan-span').disabled = !enabled || isSeeking;
+    $('scan-span').disabled = disabled;
     document.querySelectorAll('[data-seek]').forEach(btn => {
-        btn.disabled = !enabled || isSeeking || Boolean(ssb);
+        btn.disabled = disabled || Boolean(ssb);
         btn.title = ssb ? 'SSB 模式不支持搜索' : '';
     });
-    $('volume-control').setAttribute('aria-disabled', String(!enabled || isSeeking));
+    $('volume-control').setAttribute('aria-disabled', String(disabled));
 }
 
 // ---- Display ----
@@ -384,6 +388,8 @@ function applyStatus(data, sample) {
         historyGap = false;
         drawHistory();
     }
+
+    window.NetRadio?.apply(data);
 }
 
 // Frequency in FM is reported in 10 kHz units, otherwise in kHz (plus BFO in Hz)
@@ -574,6 +580,44 @@ function sendControl(endpoint, action = '修改设置') {
     volumeSender.flush(true);
     return enqueue(endpoint, action);
 }
+
+// Adapter shared with radio.js: one status poll drives both views, and all
+// network-radio mutations go through the same command serialization as analog controls.
+const netRadioAdapter = {
+    fetch: (url, timeout) => fetchJson(url, timeout),
+    post: (url, fields, label, shouldRun) => {
+        if (shouldRun && !shouldRun()) return Promise.resolve(false);
+        commandSeq++;
+        pendingCommands++;
+        return fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams(fields).toString(),
+            cache: 'no-store',
+        }).then(async response => {
+            let data = null;
+            try { data = await response.json(); } catch (e) { /* non-JSON error */ }
+            if (!response.ok || data?.error) {
+                const error = new Error(String(data?.error || `HTTP ${response.status}`));
+                error.status = response.status;
+                throw error;
+            }
+            return true;
+        }).catch(error => {
+            toast(`${label}失败：${reason(error)}`, 'error');
+            return false;
+        }).finally(() => {
+            pendingCommands--;
+            commandSeq++;
+            schedulePoll(0);
+        });
+    },
+    busy: () => isSeeking,
+    refreshControls: () => setControlsEnabled(online),
+    cancelAnalogPending: () => { tuneSender.cancel(); volumeSender.cancel(); },
+    toast: (message, type) => toast(message, type),
+    poll: () => schedulePoll(0),
+};
 
 function latestSender(url, action, redraw) {
     let target = null, sent = null, timer = null, since = 0, busy = 0;
@@ -1186,6 +1230,7 @@ function initShortcuts() {
     $('help-button').addEventListener('click', () => help.showModal());
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+        if (window.NetRadio?.networkView?.()) return;
         if (e.target.closest('input, textarea, select, [contenteditable]')) return;
         if (e.key === '?') {
             e.preventDefault();

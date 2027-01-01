@@ -7,6 +7,7 @@
 #include "Ui.h"
 #include "Radio.h"
 #include "RadioCatalog.h"
+#include "NetRadioApi.h"
 
 #include <WiFi.h>
 #include <WiFiMulti.h>
@@ -1075,7 +1076,8 @@ static String webGetStatusJSON()
   json += "\"radioStation\":\"" + jsonEscape(String(radioStationName())) + "\",";
   json += "\"radioTitle\":\"" + jsonEscape(String(radioStreamTitle())) + "\",";
   json += "\"radioUrl\":\"" + jsonEscape(String(radioLastUrl())) + "\",";
-  json += "\"wifiStatus\":" + String(getWiFiStatus()) + "";
+  json += "\"wifiStatus\":" + String(getWiFiStatus());
+  json += ",\"radio\":" + netRadioV2StatusJSON();
   json += "}";
 
   return json;
@@ -1197,6 +1199,7 @@ static void webApiRadio(AsyncWebServerRequest *request)
 {
   String action = webParam(request, "action");
   action.toLowerCase();
+  if(action.length() && netRadioV2Handle(request, action)) return;
 
   if(action == "play") {
     if(sweepBusy()) {
@@ -1299,7 +1302,8 @@ static void webApiRadio(AsyncWebServerRequest *request)
                 ",\"selectedStation\":" + String(radioSelectedStation()) +
                 ",\"stationCount\":" + String(radioStationCount()) +
                 ",\"volume\":" + String(volume) +
-                ",\"playState\":" + String((int)radioPlayState()) + "}";
+                ",\"playState\":" + String((int)radioPlayState()) +
+                ",\"radio\":" + netRadioV2StatusJSON() + "}";
   request->send(200, "application/json", json);
 }
 

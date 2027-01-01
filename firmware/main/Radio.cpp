@@ -14,6 +14,7 @@
 #include <vector>
 #include <algorithm>
 #include "RadioCatalog.h"
+#include "NetRadioApi.h"
 
 #define RADIO_DAC_POWER 14
 #define RADIO_I2S_BCLK  12
@@ -222,8 +223,8 @@ bool radioPlay(const char *url)
 {
   if(!url || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)) return false;
   if(strlen(url) >= RADIO_URL_MAX) return false;
-  for(int i = 0; i < radioStationCount(); i++)
-    if(!strcmp(url, stations[i].url)) { selectedStation = i; break; }
+  for(int i = 0; i < nrStationCount(); i++)
+    if(!strcmp(url, nrStationUrl(i))) { nrSelectStation(i); break; }
   return sendCommand(RADIO_CMD_PLAY, url);
 }
 
@@ -294,6 +295,13 @@ void radioToggleMute()
   sendCommand(RADIO_CMD_MUTE);
 }
 
+void radioSetMute(bool value)
+{
+  if(muted == value) return;
+  muted = value;
+  sendCommand(RADIO_CMD_MUTE);
+}
+
 void radioSetVolume(uint8_t volume0To63)
 {
   if(volume0To63 > 63) volume0To63 = 63;
@@ -304,116 +312,74 @@ const char *radioStationName() { return stationName; }
 const char *radioStreamTitle() { return streamTitle; }
 const char *radioLastUrl() { return lastUrl; }
 
-int radioStationCount() { return (int)RADIO_CATALOG_COUNT; }
+// The unified catalogue lives in NetRadioApi so device UI and Web share
+// favourites, recents, custom stations and revisions.
+int radioStationCount() { return nrStationCount(); }
 
-const char *radioStationName(int index)
-{
-  if(index < 0 || index >= radioStationCount()) return "";
-  return stations[index].name;
-}
+const char *radioStationName(int index) { return nrStationName(index); }
 
 const char *radioStationCategoryName(int index)
 {
-  if(index < 0 || index >= radioStationCount()) return "网络电台";
-  return radioCategoryName(stations[index].group);
+  const char *name = nrCategoryName(nrStationGroup(index));
+  return name && *name ? name : "网络电台";
 }
 
-const char *radioStationUrl(int index)
-{
-  if(index < 0 || index >= radioStationCount()) return "";
-  return stations[index].url;
-}
+const char *radioStationUrl(int index) { return nrStationUrl(index); }
 
-bool radioStationFavorite(int index)
-{
-  radioLoadCatalog();
-  if(index < 0 || index >= radioStationCount()) return false;
-  const uint32_t id = radioStationId(stations[index].url);
-  return std::find(favoriteIds.begin(), favoriteIds.end(), id) != favoriteIds.end();
-}
+bool radioStationFavorite(int index) { return nrStationFavorite(index); }
 
-int radioSelectedStation()
-{
-  radioLoadCatalog();
-  return selectedStation;
-}
+int radioSelectedStation() { return nrSelectedStation(); }
 
-int radioCurrentStationIndex()
-{
-  for(int i = 0; i < radioStationCount(); i++)
-    if(!strcmp(lastUrl, stations[i].url)) return i;
-  return -1;
-}
+int radioCurrentStationIndex() { return nrCurrentStationIndex(); }
 
-void radioSelectStation(int index)
-{
-  radioLoadCatalog();
-  if(index < 0) index = 0;
-  if(index >= radioStationCount()) index = radioStationCount() - 1;
-  selectedStation = index;
-}
+void radioSelectStation(int index) { nrSelectStation(index); }
 
 bool radioPlayStation(int index)
 {
-  radioLoadCatalog();
-  if(index < 0 || index >= radioStationCount()) return false;
-  selectedStation = index;
-  return radioPlay(stations[index].url);
+  const char *url = nrStationUrl(index);
+  if(!url || !*url) return false;
+  nrSelectStation(index);
+  return radioPlay(url);
 }
 
 void radioCycleStation(int delta)
 {
-  radioLoadCatalog();
-  const int count = radioStationCount();
-  selectedStation = (selectedStation + delta % count + count) % count;
-  radioPlayStation(selectedStation);
+  const int count = nrStationCount();
+  if(count <= 0) return;
+  const int next = (nrSelectedStation() + delta % count + count) % count;
+  radioPlayStation(next);
 }
 
 void radioToggleFavorite(int index)
 {
-  radioLoadCatalog();
-  if(index < 0 || index >= radioStationCount()) return;
-  const uint32_t id = radioStationId(stations[index].url);
-  auto it = std::find(favoriteIds.begin(), favoriteIds.end(), id);
-  if(it == favoriteIds.end()) favoriteIds.push_back(id);
-  else favoriteIds.erase(it);
-  if(radioPrefs.begin("radio", false, STORAGE_PARTITION)) {
-    if(favoriteIds.empty()) radioPrefs.remove("FavIDsV2");
-    else radioPrefs.putBytes("FavIDsV2", favoriteIds.data(),
-                             favoriteIds.size() * sizeof(uint32_t));
-    radioPrefs.putUChar("CatalogV", RADIO_CATALOG_VERSION);
-    radioPrefs.putUInt("SelectedV2", selectedStation);
-    radioPrefs.end();
-  }
+  nrSetFavorite(index, !nrStationFavorite(index));
 }
 
-int radioCategoryCount() { return RADIO_GROUP_COUNT + 1; }
+int radioCategoryCount() { return nrCategoryCount(); }
 
 const char *radioCategoryName(int category)
 {
-  static const char *names[] = {"收藏", "央广"};
-  static_assert(sizeof(names) / sizeof(names[0]) == RADIO_GROUP_COUNT + 1,
-                "Category names must match the catalogue groups");
-  if(category < -1 || category >= RADIO_GROUP_COUNT) return "";
-  return names[category + 1];
+  if(category == -1) return "收藏";
+  const char *name = nrCategoryName(category);
+  return name && *name ? name : "";
 }
 
 int radioCategoryStationCount(int category)
 {
-  radioLoadCatalog();
-  if(category < -1 || category >= RADIO_GROUP_COUNT) return 0;
   int count = 0;
-  for(int i = 0; i < radioStationCount(); ++i)
-    if(category == -1 ? radioStationFavorite(i) : stations[i].group == category) ++count;
+  for(int i = 0; i < nrStationCount(); ++i) {
+    if(category == -1) { if(nrStationFavorite(i)) ++count; }
+    else if(nrStationBuiltin(i) && nrStationGroup(i) == category) ++count;
+  }
   return count;
 }
 
 int radioCategoryStationAt(int category, int position)
 {
-  radioLoadCatalog();
   if(position < 0 || position >= radioCategoryStationCount(category)) return -1;
-  for(int i = 0; i < radioStationCount(); ++i) {
-    const bool match = category == -1 ? radioStationFavorite(i) : stations[i].group == category;
+  for(int i = 0; i < nrStationCount(); ++i) {
+    const bool match = category == -1 ? nrStationFavorite(i)
+                      : (nrStationBuiltin(i) && nrStationGroup(i) == category);
     if(match && position-- == 0) return i;
   }
   return -1;

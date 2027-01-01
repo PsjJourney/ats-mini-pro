@@ -142,6 +142,7 @@ int radioSelectedStation() { return selectedStation; }
 void radioSelectStation(int n) { selectedStation = n; }
 bool radioPlayStation(int n) { selectedStation = n; ++playCalls; return true; }
 bool radioStopRequest() { ++stopCalls; return stopAccepted; }
+void netRadioV2NotifyAnalog() {}
 void radioToggleFavorite(int index) {
   ++favoriteCalls;
   auto it = std::find(favorites.begin(), favorites.end(), index);

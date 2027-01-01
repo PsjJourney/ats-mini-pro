@@ -29,8 +29,11 @@ replaced by a native `esp_lcd` + LVGL 9 UI, and the new features below were adde
   (click a peak to tune), signal history, memories, keyboard shortcuts and a tabbed phone layout.
   Themed `/config` (WiFi/login/timezone) and a `/mcp` helper page.
 - **Network radio** — stream MP3/AAC/HLS radio through the board's I2S DAC using
-  ESP32-audioI2S. Includes an LVGL station browser, built-in station list, persistent
-  favourites, previous/next control, HTTP play/stop, volume/mute and ICY station/title status.
+  ESP32-audioI2S. Includes an LVGL station browser and a Web control view (top bar
+  「普通收音 / 网络电台」): station list, categories/search, favourites, recents,
+  custom station add/remove, temporary URL playback, volume/mute and ICY status,
+  synchronized with the device. Design and verification notes in
+  [`docs/research/network-radio-web-control-plan.md`](docs/research/network-radio-web-control-plan.md).
 - **Serial / BLE** control (single-char protocol, incl. absolute `F<freq>` tune).
 - **Agent control via MCP** — the [`mcp/`](./mcp) server + `SKILL.md` let an agent operate the
   radio through the HTTP API.
@@ -77,7 +80,7 @@ idf.py build
 
 ### LittleFS web-UI image
 
-The web UI (`firmware/data/`: index.html, style.css, app.js, mcp.html, SKILL.md) is served from
+The web UI (`firmware/data/`: index.html, style.css, app.js, radio.css, radio.js, mcp.html, SKILL.md) is served from
 the `littlefs` partition. Build the image with [`littlefs-python`](https://pypi.org/project/littlefs-python/):
 
 ```bash
@@ -105,7 +108,7 @@ All endpoints return the status JSON (or `{"error": …}`).
 |----------|--------|
 | `GET /api/status` | — |
 | `GET /api/diagnostics` | Network lifecycle, listener state and internal/PSRAM heap metrics; see [Web recovery](docs/web-recovery.md) |
-| `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `action=stop`, `action=next`, `action=prev`, `action=favorite&index=N`, `action=list&category=N`, `action=categories`, or no params for status |
+| `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `resume`, `stop` (stops audio, stays in network mode), `exit` (stops audio and restores analog), `next`, `prev`, `mute&value=0\|1`, `volume&value=0..63`, `favorite&index=N&value=0\|1`, POST `add` (`name`/`url`/`group`/`groupName`) and `remove` (`index`/`url`), GET `list&category=N` (`-3` recent, `-2` all, `-1` favourites), `categories`, or no params for status |
 | `GET/POST /api/tune` | `freq=N` (band units: FM 10 kHz, AM/SSB kHz) |
 | `GET/POST /api/mode` | `dir=up\|down` |
 | `GET/POST /api/band` | `dir=up\|down` or `index=N` |
@@ -127,10 +130,17 @@ Network-radio example (replace the IP with the radio's address):
 curl 'http://atsmini.local/api/radio?action=list'
 curl 'http://atsmini.local/api/radio?action=play&index=0'
 curl 'http://atsmini.local/api/radio?action=next'
-curl 'http://atsmini.local/api/radio?action=favorite&index=0'
+curl 'http://atsmini.local/api/radio?action=favorite&index=0&value=1'
 curl 'http://atsmini.local/api/radio?action=stop'
+curl 'http://atsmini.local/api/radio?action=exit'
 curl 'http://atsmini.local/api/radio'
 ```
+
+Both `/api/status` (as `radio`) and `/api/radio` return the v2 radio state object
+(`version: 2`, `mode`, `playState`, `pending`, `stopping`, `exiting`, `requested`,
+`completed`, `catalogRevision`, `catalogEditable`, …). `202` only acknowledges a
+queued command; wait for the state to settle before treating playback or exit as complete.
+`stop` keeps network mode; use `exit` to return to analog radio.
 
 On the device, open **Menu → Net Radio**. The home page shows the current stream;
 rotate for volume, tap to play/stop and hold for 0.5 seconds to open categories.
