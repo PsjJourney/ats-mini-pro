@@ -42,6 +42,7 @@ QueueHandle_t commandQueue = nullptr;
 TaskHandle_t radioTaskHandle = nullptr;
 bool active = false;
 volatile RadioPlayState playState = RADIO_STOPPED;
+uint32_t playCommandMs = 0;
 bool muted = false;
 bool dacPowered = false;
 char stationName[128] = "";
@@ -153,6 +154,8 @@ void executeCommand(const RadioCommand &cmd)
       copyText(lastUrl, sizeof(lastUrl), cmd.url);
       stationName[0] = '\0';
       streamTitle[0] = '\0';
+      playCommandMs = millis();
+      if(playCommandMs == 0) playCommandMs = 1;
       playState = RADIO_CONNECTING;
       esp_rom_printf("[radio] play url=%s int=%u/%u psram=%u\n", cmd.url,
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
@@ -197,9 +200,16 @@ void radioTask(void *)
         playState = RADIO_ERROR;
         continue;
       }
-      // AudioI2S only reports the first decoded audio after headers and buffers arrive.
-      // Keep CONNECTING distinct until actual encoded audio is available for playback.
-      if(playState == RADIO_CONNECTING && audio.inBufferFilled() > 8192)
+      // AudioI2S stamps m_PlayingStartTime when the first decoded samples are ready
+      // (right before the first I2S write). Before this stream decodes anything,
+      // getTotalPlayingTime() still reflects the previous start (or 0) and is larger
+      // than the time elapsed since the PLAY command; afterwards it is not. This
+      // flips PLAYING at audible start instead of waiting for an 8 KB input buffer.
+      // The buffer check remains a fallback for streams that never stamp a start.
+      const uint32_t elapsed = now - playCommandMs;
+      const uint32_t playingTime = audio.getTotalPlayingTime();
+      if(playState == RADIO_CONNECTING &&
+         (playingTime <= elapsed || audio.inBufferFilled() > 8192))
         playState = RADIO_PLAYING;
       if(now >= nextDiagnostic) {
         esp_rom_printf("Radio diag: in=%u free=%u size=%u task_gap=%u ms cpu=%u MHz\n",

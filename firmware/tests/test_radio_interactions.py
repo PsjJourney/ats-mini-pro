@@ -100,6 +100,7 @@ struct Audio {
   unsigned inBufferFilled() { return running ? 10000 : 0; }
   unsigned inBufferFree() { return 0; }
   unsigned getInBufferSize() { return 10000; }
+  uint32_t getTotalPlayingTime() { return 0; }
 };
 using QueueHandle_t = void *;
 using TaskHandle_t = void *;

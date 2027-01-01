@@ -282,6 +282,15 @@ function schedulePoll(delay) {
     if (!polling) pollTimer = setTimeout(poll, delay);
 }
 
+// Network playback changes state asynchronously (connecting -> playing); poll
+// faster while a command or connection is settling so the UI reflects audio start.
+function nextPollDelay() {
+    const radio = status && status.radio;
+    if (radio && (radio.pending || radio.stopping || radio.exiting || radio.playState === 1))
+        return 300;
+    return document.hidden ? POLL_HIDDEN : POLL_VISIBLE;
+}
+
 async function poll() {
     if (polling) return;
     polling = true;
@@ -299,7 +308,7 @@ async function poll() {
         if (seq === commandSeq && !isSeeking) setOnline(false);
     } finally {
         polling = false;
-        schedulePoll(document.hidden ? POLL_HIDDEN : POLL_VISIBLE);
+        schedulePoll(nextPollDelay());
     }
 }
 

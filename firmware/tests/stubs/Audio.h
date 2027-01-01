@@ -11,4 +11,5 @@ struct Audio {
   bool connecttohost(const char *) { ++connections; if(onConnect) onConnect(); return running=connectResult; }
   void loop() { if(onLoop) onLoop(); }
   bool isRunning() { return running; }
+  uint32_t getTotalPlayingTime() { return 0; }
 };
