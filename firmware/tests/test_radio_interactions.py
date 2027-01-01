@@ -576,6 +576,7 @@ enum RadioPlayState { RADIO_STOPPED = 0, RADIO_CONNECTING, RADIO_PLAYING, RADIO_
 enum NrAction : uint8_t { NR_PLAY, NR_STOP, NR_EXIT };
 #define NR_EXIT_TIMEOUT 5000
 #define NR_CMD_ACK_MS 120
+#define NR_URL_MAX 256
 #define NR_RECENT_LIMIT 16
 struct String {
   std::string v;
@@ -584,6 +585,10 @@ struct String {
   String &operator=(const char *s) { v = s ? s : ""; return *this; }
   bool operator==(const char *s) const { return v == (s ? s : ""); }
   const char *c_str() const { return v.c_str(); }
+  size_t length() const { return v.size(); }
+  char operator[](int i) const { return v[(size_t)i]; }
+  bool startsWith(const char *s) const { return v.rfind(s ? s : "", 0) == 0; }
+  int indexOf(char c) const { const auto p = v.find(c); return p == std::string::npos ? -1 : (int)p; }
 };
 struct AsyncWebServerRequest { int status = 0; };
 void sendStatus(AsyncWebServerRequest *r, int code = 200) { r->status = code; }
@@ -740,6 +745,37 @@ int main() {
   nrSelectStation(-5);
   v2Check(nrSelectedStation() == 0, "negative selection clamps to the first station index");
 
+  // Bulk import line parsing: "name,url", "name|url", "name<TAB>url" or a bare URL.
+  char impName[96], impUrl[256];
+  v2Check(nrParseImportLine("中国之声,https://a.example/live.m3u8", impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == "中国之声" && String(impUrl) == "https://a.example/live.m3u8",
+          "import line splits name and url");
+  v2Check(nrParseImportLine("  名称 | https://b.example/x  ", impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == "名称" && String(impUrl) == "https://b.example/x",
+          "import line trims around separators");
+  v2Check(nrParseImportLine("\thttps://c.example/stream\n", impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == "c.example" && String(impUrl) == "https://c.example/stream",
+          "bare url derives the host name");
+  v2Check(nrParseImportLine("https://www.example.org/live", impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == "example.org", "www prefix is dropped from derived names");
+  v2Check(importPrepareStation("  空格名  ", " https://d.example/x ", impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == "空格名" && String(impUrl) == "https://d.example/x",
+          "explicit names are trimmed and kept");
+  v2Check(!nrParseImportLine("没有地址", impName, sizeof(impName), impUrl, sizeof(impUrl)),
+          "text without an url is rejected");
+  v2Check(!nrParseImportLine("名称,https://a.example/x@user", impName, sizeof(impName), impUrl, sizeof(impUrl)),
+          "urls with credentials are rejected");
+  v2Check(!nrParseImportLine("名称,ftp://a.example/x", impName, sizeof(impName), impUrl, sizeof(impUrl)),
+          "non-http urls are rejected");
+  const std::string name96(96, 'a');
+  const std::string longLine = name96 + ",https://e.example/x";
+  v2Check(!nrParseImportLine(longLine.c_str(), impName, sizeof(impName), impUrl, sizeof(impUrl)),
+          "names of 96 bytes or more are rejected");
+  const std::string name95(95, 'a');
+  const std::string okLine = name95 + ",https://e.example/x";
+  v2Check(nrParseImportLine(okLine.c_str(), impName, sizeof(impName), impUrl, sizeof(impUrl)) &&
+          String(impName) == name95.c_str(), "95-byte names are accepted");
+
   failures = v2Failures; checks = v2Checks;
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
@@ -759,6 +795,12 @@ def v2_source():
         block(api, "bool netRadioTakePageExit("),
         block(api, "bool netRadioTakePageEnter("),
         block(api, "bool startPlayback("),
+        block(api, "bool validUrl("),
+        block(api, "bool validName("),
+        block(api, "bool importSpace("),
+        block(api, "void importNameFromUrl("),
+        block(api, "bool importPrepareStation("),
+        block(api, "bool nrParseImportLine("),
         block(api, "int nrStationIndexAt("),
         block(api, "void netRadioV2Tick()"),
         "bool v2HandleStopExit(AsyncWebServerRequest *request, const String &action) {\n"

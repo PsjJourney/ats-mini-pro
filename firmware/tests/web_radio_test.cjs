@@ -32,6 +32,47 @@ const server = http.createServer(async(req,res)=>{
         if(action==='list') return failList ? reply({error:'模拟列表故障'},500) : reply(p.get('category')==='-3'?catalog.filter(s=>s.index===radio.lastSuccessfulStation):catalog);
         requests.push({method:req.method,action,...Object.fromEntries(p)});
         assert.equal(req.method,'POST');
+        if(action==='import') {
+          if(failCatalog)return reply({error:'模拟存储失败'},503);
+          const lines=String(p.get('lines')||'');
+          let added=0,duplicates=0,invalid=0,overflow=0;
+          const customCount=()=>catalog.filter(s=>!s.builtin).length;
+          for(const raw of lines.split(/\r?\n/)) {
+            const line=raw.trim();
+            if(!line||line.startsWith('#'))continue;
+            let name='',url=line;
+            const sep=line.search(/[,|\t]/);
+            if(sep>=0){name=line.slice(0,sep).trim();url=line.slice(sep+1).trim();}
+            let ok=true;
+            try{const u=new URL(url);if(!['http:','https:'].includes(u.protocol)||/[\s\\@]/.test(url))ok=false;if(!name)name=u.hostname.replace(/^www\./,'');}catch{ok=false;}
+            if(!ok||!name||new TextEncoder().encode(name).length>=96){invalid++;continue;}
+            if(catalog.some(s=>s.url===url)){duplicates++;continue;}
+            if(customCount()>=32){overflow++;continue;}
+            const index=Math.max(23,...catalog.map(s=>s.index))+1;
+            catalog.push({index,name,url,group:0,favorite:false,builtin:false});
+            added++;
+          }
+          if(added)radio.catalogRevision++;
+          return reply({added,duplicates,invalid,overflow,errors:[]});
+        }
+        if(action==='remove'&&p.get('items')) {
+          if(failCatalog)return reply({error:'模拟存储失败'},503);
+          let removed=0,stale=0;
+          for(const raw of String(p.get('items')).split(/\r?\n/)) {
+            const line=raw.trim();if(!line)continue;
+            const tab=line.indexOf('\t');if(tab<=0){stale++;continue;}
+            const index=+line.slice(0,tab);const url=line.slice(tab+1).trim();
+            const position=catalog.findIndex(s=>s.index===index&&s.url===url);
+            if(position<0){stale++;continue;}
+            const [entry]=catalog.splice(position,1);
+            removed++;
+            if(radio.currentStation===entry.index){radio.currentStation=-1;radio.station='';radio.favorite=false;}
+            if(radio.lastSuccessfulStation===entry.index)radio.lastSuccessfulStation=-1;
+          }
+          if(!removed)return reply({error:'列表已变化，请刷新后重试'},409);
+          radio.catalogRevision++;
+          return reply({removed,stale});
+        }
         if(action==='add'||action==='remove') {
           if(failCatalog)return reply({error:'模拟存储失败'},503);
           if(action==='add') {
@@ -179,7 +220,50 @@ const server = http.createServer(async(req,res)=>{
     const flatEntry=catalog.find(s=>s.url==='https://example.invalid/flat-a');
     await evaluate(`document.querySelector('[data-key=delete-${flatEntry.index}]').click()`);await click('net-delete-confirm');await waitFor(`!document.querySelector('#net-delete-dialog').open && !document.querySelector('[data-key=delete-${flatEntry.index}]')`);
     assert.equal(playbackRequests(),flatTransport);
-    radio.catalogEditable=false;await refresh();await check("document.querySelector('#net-add').disabled && document.querySelector('#net-manage').disabled",'old firmware cannot edit catalogue');
+    // ---- bulk import ----
+    const beforeImport=playbackRequests();
+    await click('net-import');
+    await waitFor("document.querySelector('#net-import-dialog').open");
+    await check("document.querySelector('#net-import-dialog').getBoundingClientRect().right<=320 && document.documentElement.scrollWidth<=320 && document.querySelector('#net-import-help').textContent.includes('还可导入')",'import dialog fits 320px with capacity hint');
+    await evaluate("document.querySelector('#net-import-text').value='批量台 A,https://example.invalid/bulk-a\\n批量台 B|https://example.invalid/bulk-b\\nhttps://example.invalid/bulk-c\\n# 注释行\\nhttps://example.invalid/bulk-a\\n无效行'");
+    await evaluate("document.querySelector('#net-import-form').dispatchEvent(new Event('submit',{cancelable:true}))");
+    await waitFor("!document.querySelector('#net-import-dialog').open && document.querySelector('#net-list').textContent.includes('批量台 A')");
+    assert.equal(catalog.length,28);
+    const importReq=requests.filter(r=>r.action==='import').at(-1);
+    assert.ok(importReq.lines.includes('批量台 A,https://example.invalid/bulk-a')&&importReq.lines.includes('https://example.invalid/bulk-c'));
+    await waitFor("document.querySelector('#status-message').textContent.includes('已导入 3 个电台')&&document.querySelector('#status-message').textContent.includes('1 行无效')");
+    assert.equal(playbackRequests(),beforeImport);console.log('PASS bulk import parses lines and reports skips');
+    await click('net-import');await evaluate("document.querySelector('#net-import-text').value='导入后故障,https://example.invalid/never'");
+    failCatalog=true;await evaluate("document.querySelector('#net-import-form').dispatchEvent(new Event('submit',{cancelable:true}))");
+    await waitFor("!document.querySelector('#net-import-error').hidden");
+    await check("document.querySelector('#net-import-dialog').open&&document.querySelector('#net-import-text').value.includes('导入后故障')",'failed import retains input');
+    failCatalog=false;await evaluate("document.querySelector('#net-import-form').dispatchEvent(new Event('submit',{cancelable:true}))");
+    await waitFor("!document.querySelector('#net-import-dialog').open&&document.querySelector('#net-list').textContent.includes('导入后故障')");assert.equal(catalog.length,29);console.log('PASS import retries after storage failure');
+    // ---- bulk delete ----
+    await evaluate("if(document.querySelector('#net-manage').getAttribute('aria-pressed')==='false')document.querySelector('#net-manage').click()");
+    await waitFor("document.querySelector('#net-manage').getAttribute('aria-pressed')==='true' && document.querySelector('[data-key=select-1]')");
+    const bulkA=catalog.find(s=>s.url==='https://example.invalid/bulk-a');
+    const bulkB=catalog.find(s=>s.url==='https://example.invalid/bulk-b');
+    await evaluate(`document.querySelector('[data-key=select-${bulkA.index}]').click()`);
+    await evaluate(`document.querySelector('[data-key=select-${bulkB.index}]').click()`);
+    await waitFor("document.querySelector('#net-bulk-delete').textContent==='删除所选 (2)'");
+    await check("document.querySelector('#net-bulk-tools').hidden===false",'bulk tools appear in manage mode');
+    await click('net-bulk-delete');
+    await waitFor("document.querySelector('#net-bulk-delete-dialog').open && document.querySelector('#net-bulk-delete-count').textContent==='2'");
+    await check("document.querySelector('#net-bulk-delete-names').textContent.includes('批量台 A')",'bulk delete dialog lists the selection');
+    const beforeBulk=playbackRequests();
+    await click('net-bulk-delete-confirm');
+    await waitFor("!document.querySelector('#net-bulk-delete-dialog').open && document.querySelector('#net-bulk-delete').textContent==='删除所选 (0)' && !document.querySelector('#net-list').textContent.includes('批量台 A')");
+    assert.equal(catalog.length,27);
+    const bulkReq=requests.filter(r=>r.action==='remove').at(-1);
+    assert.ok(bulkReq.items.split('\n').length===2&&!bulkReq.items.includes('批量台'));
+    assert.equal(playbackRequests(),beforeBulk);console.log('PASS bulk delete removes selected stations');
+    await evaluate("document.querySelector('#net-select-all').click()");
+    await waitFor("document.querySelector('#net-bulk-delete').textContent!=='删除所选 (0)'");
+    await evaluate("document.querySelector('#net-select-all').click()");
+    await waitFor("document.querySelector('#net-bulk-delete').textContent==='删除所选 (0)'");
+    console.log('PASS select all toggles visible rows');
+    radio.catalogEditable=false;await refresh();await check("document.querySelector('#net-add').disabled && document.querySelector('#net-import').disabled && document.querySelector('#net-manage').disabled && document.querySelector('#net-bulk-delete').disabled && document.querySelector('[data-key=select-1]').disabled",'old firmware cannot edit catalogue');
     radio.version=1;await refresh();await check("!document.querySelector('#net-capability').hidden && document.querySelector('#net-main').disabled && document.querySelector('#tune-up').disabled",'mismatched firmware disables incompatible controls');
     assert.deepEqual(errors,[]);console.log('PASS no JavaScript runtime exceptions or mock server errors');
   } finally {if(send)await send('Browser.close').catch(()=>{});socket?.close();chrome.kill();server.close();}

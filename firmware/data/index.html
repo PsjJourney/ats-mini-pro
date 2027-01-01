@@ -252,7 +252,12 @@
             <ul class="net-list" id="net-list"></ul>
             <div class="net-catalog-tools">
                 <button type="button" class="btn" id="net-add">新增电台</button>
+                <button type="button" class="btn" id="net-import">批量导入</button>
                 <button type="button" class="btn" id="net-manage" aria-pressed="false">管理列表</button>
+            </div>
+            <div class="net-catalog-tools" id="net-bulk-tools" hidden>
+                <button type="button" class="btn" id="net-select-all">全选</button>
+                <button type="button" class="btn danger" id="net-bulk-delete">删除所选 (0)</button>
             </div>
             <p class="net-catalog-help" id="net-catalog-help"></p>
         </section>
@@ -303,6 +308,29 @@
             <p id="net-delete-url"></p>
             <p id="net-delete-description"></p>
             <button type="button" class="btn danger" id="net-delete-confirm">确认删除</button>
+            <button type="button" class="btn" data-catalog-close>返回</button>
+        </dialog>
+
+        <dialog class="net-dialog" id="net-import-dialog" aria-labelledby="h-net-import">
+            <h2 id="h-net-import">批量导入电台</h2>
+            <p>每行一个电台，格式：名称,地址；名称可省略，只填地址时使用域名作名称。分隔符支持逗号、竖线或制表符，以 # 开头的行会被忽略。</p>
+            <form id="net-import-form">
+                <label for="net-import-file">从文件读取（.txt / .m3u）<input type="file" id="net-import-file" accept=".txt,.m3u,.m3u8,text/plain,audio/x-mpegurl"></label>
+                <label for="net-import-text">电台列表<textarea id="net-import-text" class="field" rows="8" placeholder="中国之声,https://...&#10;https://..." spellcheck="false"></textarea></label>
+                <p id="net-import-error" hidden></p>
+                <p id="net-import-result" hidden></p>
+                <p class="net-catalog-help" id="net-import-help"></p>
+                <button type="submit" class="btn accent" id="net-import-submit">导入电台</button>
+            </form>
+            <button type="button" class="btn" data-catalog-close>返回</button>
+        </dialog>
+
+        <dialog class="net-dialog" id="net-bulk-delete-dialog" aria-labelledby="h-net-bulk-delete">
+            <h2 id="h-net-bulk-delete">批量删除电台</h2>
+            <p>确认删除选中的 <strong id="net-bulk-delete-count">0</strong> 个电台？</p>
+            <p id="net-bulk-delete-names"></p>
+            <p>将从设备列表、收藏和最近收听中删除。删除当前播放的电台后，它会作为临时电台继续播放，不会切换或停止当前播放。</p>
+            <button type="button" class="btn danger" id="net-bulk-delete-confirm">确认删除</button>
             <button type="button" class="btn" data-catalog-close>返回</button>
         </dialog>
     </div>

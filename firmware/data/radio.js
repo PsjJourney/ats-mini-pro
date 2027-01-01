@@ -8,6 +8,8 @@ window.NetRadio = (() => {
     let lastUptime = null, lastError = '', volumeTarget = null, volumeTimer, volumeBusy = false, dragging = false;
     let playerVisible = true, savedScroll = {}, initialized = false, restoreScroll = false;
     let managing = false, editing = false, deleteTarget = null;
+    let selected = new Map(); // index -> url of rows ticked in manage mode
+    let bulkTargets = [];
     const $ = id => document.getElementById(id);
     const capability = () => r?.version === 2;
     const network = () => r?.mode === 'network';
@@ -54,8 +56,18 @@ window.NetRadio = (() => {
         if(options.pressed !== undefined) b.setAttribute('aria-pressed',String(options.pressed));
         b.addEventListener('click', fn); return b;
     }
+    function visibleStations() {
+        let rows = category === -3 ? recent : catalog.filter(s => category === -1 ? s.favorite : true);
+        const needle = search.toLocaleLowerCase();
+        return rows.filter(s => s.name.toLocaleLowerCase().includes(needle));
+    }
+    function pruneSelection() {
+        for(const [index,url] of [...selected])
+            if(!catalog.some(s => s.index === index && s.url === url)) selected.delete(index);
+    }
     function renderList(force = false) {
-        const key = JSON.stringify([loadedRevision,category,search,r?.currentStation,r?.playState,r?.muted,r?.mode,r?.stopping,r?.pending,r?.retry,canSend(),pending,managing,canEdit()]);
+        pruneSelection();
+        const key = JSON.stringify([loadedRevision,category,search,r?.currentStation,r?.playState,r?.muted,r?.mode,r?.stopping,r?.pending,r?.retry,canSend(),pending,managing,canEdit(),[...selected]]);
         if(!force && key === renderKey) return; renderKey = key;
         const focused = document.activeElement?.dataset.key;
         const counts = {'':catalog.length,'-1':catalog.filter(s=>s.favorite).length,'-3':recent.length};
@@ -64,9 +76,11 @@ window.NetRadio = (() => {
             b.textContent = `${b.textContent.replace(/ \(\d+\)$/,'')} (${counts[key] ?? 0})`;
             b.setAttribute('aria-pressed', String(Number(b.dataset.filter) === category));
         }
-        let rows = category === -3 ? recent : catalog.filter(s => category === -1 ? s.favorite : true);
-        const needle = search.toLocaleLowerCase(); rows = rows.filter(s => s.name.toLocaleLowerCase().includes(needle));
+        const rows = visibleStations();
         $('net-count').textContent = `${rows.length} 个电台`;
+        const allSelected = rows.length > 0 && rows.every(s => selected.get(s.index) === s.url);
+        $('net-select-all').textContent = allSelected ? '取消全选' : '全选';
+        $('net-select-all').disabled = !canEdit() || !rows.length;
         const list = $('net-list'); list.replaceChildren();
         if(!rows.length) {
             const empty = document.createElement('li'); empty.className = 'net-empty';
@@ -80,7 +94,14 @@ window.NetRadio = (() => {
             const sub = document.createElement('small'); sub.textContent = (station.sourceCount > 1 ? `${station.sourceCount} 条线路，失败自动切换` : '直播电台') + (current ? ' · ' + stateLabel() : ''); info.append(name,sub);
             if(managing) {
                 const url = document.createElement('small'); url.textContent = station.url; info.append(url);
-                li.append(info, button('删除',()=>confirmDelete(station), {className:'danger',disabled:!canEdit(),label:'删除'+station.name,key:`delete-${station.index}`})); list.append(li); continue;
+                const box = document.createElement('input');
+                box.type = 'checkbox'; box.className = 'net-select';
+                box.checked = selected.get(station.index) === station.url;
+                box.disabled = !canEdit();
+                box.dataset.key = `select-${station.index}`;
+                box.setAttribute('aria-label','选择'+station.name);
+                box.addEventListener('change',()=>{ if(box.checked) selected.set(station.index,station.url); else selected.delete(station.index); render(); });
+                li.append(box, info, button('删除',()=>confirmDelete(station), {className:'danger',disabled:!canEdit(),label:'删除'+station.name,key:`delete-${station.index}`})); list.append(li); continue;
             }
             li.append(info,button(current && r.playState === 2 ? '正在播放' : '播放', () => play(station.index),{disabled:!canSend(),label:'播放'+station.name,key:`play-${station.index}`}),
                 button(station.favorite ? '★' : '☆',()=>favorite(station.index,!station.favorite),{className:'net-star',disabled:!canSend()||pending>0,pressed:station.favorite,label:(station.favorite?'取消收藏':'收藏')+station.name,key:`fav-${station.index}`})); list.append(li);
@@ -92,10 +113,18 @@ window.NetRadio = (() => {
         $('net-capability').hidden = !connected || capability();
         const unavailable = !canSend();
         $('net-add').disabled = !canEdit() || r.customCount >= r.customLimit;
+        $('net-import').disabled = !canEdit() || r.customCount >= r.customLimit;
         $('net-manage').disabled = !connected || !capability() || r.catalogEditable !== true || editing;
         $('net-manage').textContent = managing ? '完成管理' : '管理列表';
         $('net-manage').setAttribute('aria-pressed',String(managing));
-        $('net-catalog-help').textContent = r?.catalogError ? '设备电台列表读取异常，暂时无法维护，请检查设备存储。' : r?.catalogEditable !== true ? '更新固件后可在这里新增、删除电台。' : `自定义电台 ${r.customCount} / ${r.customLimit} · 修改保存在设备中` + (managing ? ' · 点击删除后需确认' : '');
+        $('net-bulk-tools').hidden = !managing;
+        $('net-bulk-delete').disabled = !canEdit() || selected.size === 0;
+        $('net-bulk-delete').textContent = `删除所选 (${selected.size})`;
+        $('net-import-submit').disabled = !canEdit();
+        $('net-import-submit').textContent = editing ? '正在处理…' : '导入电台';
+        $('net-bulk-delete-confirm').disabled = !canEdit();
+        $('net-import-help').textContent = `最多可保存 ${r?.customLimit ?? 32} 个自定义电台，还可导入 ${Math.max(0,(r?.customLimit ?? 32)-(r?.customCount ?? 0))} 个；重复地址与无效行会自动跳过。`;
+        $('net-catalog-help').textContent = r?.catalogError ? '设备电台列表读取异常，暂时无法维护，请检查设备存储。' : r?.catalogEditable !== true ? '更新固件后可在这里新增、删除电台。' : `自定义电台 ${r.customCount} / ${r.customLimit} · 修改保存在设备中` + (managing ? ' · 勾选电台后可批量删除' : '');
         $('net-back').textContent = managing ? '完成管理，返回播放区' : '↑ 返回播放区';
         $('net-add-save').disabled = !canEdit(); $('net-add-save').textContent = editing ? '正在保存…' : '保存电台';
         $('net-delete-confirm').disabled = !canEdit();
@@ -210,6 +239,82 @@ window.NetRadio = (() => {
             } else {loadedRevision=null;loadCatalog(true);}
         } finally {editing=false;render();}
     }
+    // Like command(), but resolves the device's JSON response body for
+    // commands that report a result summary (bulk import / bulk delete).
+    async function commandData(action, fields = {}, label = '操作网络电台') {
+        if(!connected || !capability()) return null;
+        pending++; render();
+        try { return await host.postResult('/api/radio', {action,...fields}, label); }
+        finally { pending--; host.poll(); render(); }
+    }
+    function openImport() {
+        if(!canEdit()) return;
+        $('net-import-form').reset(); $('net-import-error').hidden = $('net-import-result').hidden = true;
+        $('net-import-dialog').showModal();
+    }
+    function showImportError(message) {
+        const box = $('net-import-error'); box.textContent = message; box.hidden = false;
+        $('net-import-result').hidden = true;
+    }
+    async function readFile(event) {
+        const file = event.target.files?.[0]; if(!file) return;
+        try {
+            if(file.size > 64*1024) { showImportError('文件过大，请只导入 64 KB 以内的列表文件。'); return; }
+            let text = (await file.text()).replace(/^\uFEFF/,'').trim();
+            const current = $('net-import-text').value.trimEnd();
+            $('net-import-text').value = current ? current + '\n' + text : text;
+        } catch(error) { showImportError('读取文件失败：' + error.message); }
+        finally { event.target.value = ''; }
+    }
+    async function importStations(event) {
+        event.preventDefault(); if(!canEdit()) return;
+        const lines = $('net-import-text').value.trim();
+        $('net-import-error').hidden = $('net-import-result').hidden = true;
+        const content = lines.split('\n').filter(l => { const t = l.trim(); return t && !t.startsWith('#'); });
+        if(!content.length) { showImportError('请输入至少一个电台，每行一个（格式：名称,地址）。'); return; }
+        if(new TextEncoder().encode(lines).length > 16000) { showImportError('内容过长，请分批导入（单次不超过 16 KB）。'); return; }
+        editing=true;render();
+        try {
+            const data = await commandData('import',{lines},'批量导入电台');
+            if(!data) { loadedRevision=null; showImportError('导入未确认，输入已保留。请检查提示并重试。'); return; }
+            const added=data.added||0, dup=data.duplicates||0, inv=data.invalid||0, over=data.overflow||0;
+            if(added > 0) {
+                $('net-import-dialog').close(); $('net-import-form').reset();
+                search=''; $('net-search').value=''; category=-2;
+                await loadCatalog(true); remember(); renderList(true);
+                const skipped = [dup?`跳过 ${dup} 个重复`:'', inv?`${inv} 行无效`:'', over?`${over} 个超出上限`:''].filter(Boolean).join('，');
+                host.toast(`已导入 ${added} 个电台` + (skipped ? `（${skipped}）` : ''), 'success');
+            } else {
+                const detail = data.errors?.length ? '。' + data.errors.join('；') : '';
+                const box = $('net-import-result');
+                box.textContent = '没有导入电台：' + ([dup?`${dup} 个地址已存在`:'', inv?`${inv} 行无效`:'', over?`${over} 个超出上限`:''].filter(Boolean).join('，') || '没有可导入的行') + detail;
+                box.hidden = false;
+            }
+        } finally { editing=false; render(); }
+    }
+    function openBulkDelete() {
+        if(!canEdit() || !selected.size) return;
+        bulkTargets = catalog.filter(s => selected.get(s.index) === s.url);
+        if(!bulkTargets.length) { selected.clear(); render(); return; }
+        $('net-bulk-delete-count').textContent = bulkTargets.length;
+        const names = bulkTargets.slice(0,5).map(s => s.name).join('、');
+        $('net-bulk-delete-names').textContent = names + (bulkTargets.length > 5 ? ` 等 ${bulkTargets.length} 个电台` : '');
+        $('net-bulk-delete-dialog').showModal();
+    }
+    async function confirmBulkDelete() {
+        if(!canEdit() || !bulkTargets.length) return;
+        const targets = bulkTargets; editing=true; render();
+        try {
+            const items = targets.map(t => `${t.index}\t${t.url}`).join('\n');
+            const data = await commandData('remove',{items},'批量删除电台');
+            if(data) {
+                $('net-bulk-delete-dialog').close();
+                selected.clear(); bulkTargets = [];
+                await loadCatalog(true);
+                host.toast(`已删除 ${data.removed} 个电台` + (data.stale ? `（${data.stale} 个列表已变化，未删除）` : ''), 'success');
+            } else { loadedRevision=null; await loadCatalog(true); }
+        } finally { editing=false; render(); }
+    }
     function cancelVolume() { clearTimeout(volumeTimer); volumeTarget = null; dragging = false; }
     function changeVolume(level) {
         if(!canSend() || !network()) return;
@@ -282,11 +387,23 @@ window.NetRadio = (() => {
         $('net-search').addEventListener('input',e=>{search=e.target.value;renderList(true);remember();});$('net-reload').addEventListener('click',()=>loadCatalog(true));
         $('net-filters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;category=Number(b.dataset.filter);search='';$('net-search').value='';$('network-deck').scrollTop=0;renderList(true);remember();});
         $('network-deck').addEventListener('scroll',()=>{savedScroll[category]=$('network-deck').scrollTop;remember();},{passive:true});
-        $('net-back').addEventListener('click',()=>{managing=false;render();backToPlayer();});$('net-mini-title').addEventListener('click',backToPlayer);
+        $('net-back').addEventListener('click',()=>{managing=false;selected.clear();render();backToPlayer();});$('net-mini-title').addEventListener('click',backToPlayer);
         $('net-add').addEventListener('click',openAdd);$('net-add-form').addEventListener('submit',addStation);
-        $('net-manage').addEventListener('click',()=>{managing=!managing;render();});$('net-delete-confirm').addEventListener('click',removeStation);
-        document.querySelectorAll('[data-catalog-close]').forEach(b=>b.addEventListener('click',()=>{if(!editing){b.closest('dialog').close();$('net-manage').focus();}}));
-        for(const id of ['net-add-dialog','net-delete-dialog']) $(id).addEventListener('cancel',e=>{if(editing)e.preventDefault();});
+        $('net-import').addEventListener('click',openImport);
+        $('net-import-file').addEventListener('change',readFile);
+        $('net-import-form').addEventListener('submit',importStations);
+        $('net-manage').addEventListener('click',()=>{managing=!managing;if(!managing)selected.clear();render();});$('net-delete-confirm').addEventListener('click',removeStation);
+        $('net-select-all').addEventListener('click',()=>{
+            const rows = visibleStations(); if(!rows.length || !canEdit()) return;
+            const all = rows.every(s=>selected.get(s.index)===s.url);
+            for(const s of rows) { if(all) selected.delete(s.index); else selected.set(s.index,s.url); }
+            renderList(true);
+        });
+        $('net-bulk-delete').addEventListener('click',openBulkDelete);
+        $('net-bulk-delete-confirm').addEventListener('click',confirmBulkDelete);
+        const closeFocus = {'net-import-dialog':'net-import','net-bulk-delete-dialog':'net-bulk-delete'};
+        document.querySelectorAll('[data-catalog-close]').forEach(b=>b.addEventListener('click',()=>{if(!editing){const dialog=b.closest('dialog');dialog.close();$(closeFocus[dialog.id]||'net-manage').focus();}}));
+        for(const id of ['net-add-dialog','net-delete-dialog','net-import-dialog','net-bulk-delete-dialog']) $(id).addEventListener('cancel',e=>{if(editing)e.preventDefault();});
         $('net-more').addEventListener('click',()=>$('net-more-dialog').showModal());
         document.querySelectorAll('[data-net-close]').forEach(b=>b.addEventListener('click',()=>{b.closest('dialog').close();$('net-more').focus();}));
         $('net-custom-open').addEventListener('click',()=>{$('net-more-dialog').close();$('net-custom-dialog').showModal();});

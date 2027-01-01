@@ -20,4 +20,9 @@
 .net-mini{display:none}.net-mini #net-mini-title{flex:1;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 body[data-source=network] .tabs{display:none!important}
 .net-catalog-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.net-catalog-help{font-size:.8rem;color:var(--text-dim);margin-top:8px;line-height:1.6}.net-catalog-tools [aria-pressed=true]{border-color:var(--accent);background:var(--accent-dim)}#net-add-error{color:var(--danger);margin:0}#net-delete-url{font-size:.8rem;overflow-wrap:anywhere}.net-dialog .danger,.net-row .danger{color:var(--danger)}.net-row.manage .net-row-main small{overflow-wrap:anywhere}
+.net-select{width:18px;height:18px;flex:none;accent-color:var(--accent);margin:0}
+.net-dialog textarea{width:100%;resize:vertical;min-height:120px;font:14px var(--font-mono);line-height:1.5;padding:8px}
+#net-import-error{color:var(--danger);margin:0}#net-import-result{color:var(--text-dim);margin:0;overflow-wrap:anywhere}
+#net-import-file{padding:4px 0;font:inherit;color:var(--text)}
+#net-bulk-delete-names{font-size:.8rem;overflow-wrap:anywhere}
 @media(max-width:700px){.network-deck{display:block;position:relative;padding-bottom:0}.network-deck .panel{padding:16px;margin-bottom:12px}.net-player{position:static}.net-player h2{margin-top:22px}.source-switch .btn{min-height:44px}.network-deck .btn,.net-dialog .btn{min-height:44px}.net-search input,.net-dialog input{font-size:16px}.net-mini:not([hidden]){display:flex;position:sticky;bottom:0;gap:8px;background:var(--bg-panel);padding:10px 0;border-top:1px solid var(--border)}.net-row .btn{padding:8px}.net-filters .btn{font-size:.78rem}.net-row-main small{font-size:.7rem}}

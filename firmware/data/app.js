@@ -592,35 +592,40 @@ function sendControl(endpoint, action = '修改设置') {
 
 // Adapter shared with radio.js: one status poll drives both views, and all
 // network-radio mutations go through the same command serialization as analog controls.
+function postNetworkRadio(url, fields, label, shouldRun) {
+    if (shouldRun && !shouldRun()) return Promise.resolve({ ok: false, data: null });
+    commandSeq++;
+    pendingCommands++;
+    return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields).toString(),
+        cache: 'no-store',
+    }).then(async response => {
+        let data = null;
+        try { data = await response.json(); } catch (e) { /* non-JSON error */ }
+        if (!response.ok || data?.error) {
+            const error = new Error(String(data?.error || `HTTP ${response.status}`));
+            error.status = response.status;
+            throw error;
+        }
+        return { ok: true, data };
+    }).catch(error => {
+        toast(`${label}失败：${reason(error)}`, 'error');
+        return { ok: false, data: null };
+    }).finally(() => {
+        pendingCommands--;
+        commandSeq++;
+        schedulePoll(0);
+    });
+}
+
 const netRadioAdapter = {
     fetch: (url, timeout) => fetchJson(url, timeout),
-    post: (url, fields, label, shouldRun) => {
-        if (shouldRun && !shouldRun()) return Promise.resolve(false);
-        commandSeq++;
-        pendingCommands++;
-        return fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams(fields).toString(),
-            cache: 'no-store',
-        }).then(async response => {
-            let data = null;
-            try { data = await response.json(); } catch (e) { /* non-JSON error */ }
-            if (!response.ok || data?.error) {
-                const error = new Error(String(data?.error || `HTTP ${response.status}`));
-                error.status = response.status;
-                throw error;
-            }
-            return true;
-        }).catch(error => {
-            toast(`${label}失败：${reason(error)}`, 'error');
-            return false;
-        }).finally(() => {
-            pendingCommands--;
-            commandSeq++;
-            schedulePoll(0);
-        });
-    },
+    post: (url, fields, label, shouldRun) => postNetworkRadio(url, fields, label, shouldRun).then(r => r.ok),
+    // Like post, but resolves the JSON response body on success (null on failure),
+    // for commands that return a result summary (bulk import / bulk delete).
+    postResult: (url, fields, label, shouldRun) => postNetworkRadio(url, fields, label, shouldRun).then(r => r.ok ? r.data : null),
     busy: () => isSeeking,
     refreshControls: () => setControlsEnabled(online),
     cancelAnalogPending: () => { tuneSender.cancel(); volumeSender.cancel(); },

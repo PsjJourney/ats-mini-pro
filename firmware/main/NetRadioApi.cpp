@@ -264,6 +264,83 @@ bool validName(const String &name, int maxBytes)
   return true;
 }
 
+bool importSpace(char c)
+{
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+// Derives a display name from the URL host (without "www." or port).
+void importNameFromUrl(const char *url, char *name, size_t nameSize)
+{
+  const char *p = strstr(url, "://");
+  p = p ? p + 3 : url;
+  const char *end = p;
+  while(*end && *end != '/' && *end != '?' && *end != '#' && *end != ':') ++end;
+  if(end - p > 4 && !strncmp(p, "www.", 4)) p += 4;
+  size_t len = (size_t)(end - p);
+  if(len >= nameSize) {
+    len = nameSize - 1;
+    while(len > 0 && (((unsigned char)p[len]) & 0xC0) == 0x80) --len;
+  }
+  if(!len) {
+    const char *fallback = "网络电台";
+    len = strlen(fallback);
+    if(len >= nameSize) len = nameSize - 1;
+    memcpy(name, fallback, len);
+    name[len] = '\0';
+    return;
+  }
+  memcpy(name, p, len);
+  name[len] = '\0';
+}
+
+// Validates an imported (name, URL) pair; an empty name falls back to the URL host.
+bool importPrepareStation(const char *rawName, const char *rawUrl,
+                          char *name, size_t nameSize, char *url, size_t urlSize)
+{
+  if(!rawUrl || !name || !url || nameSize < 2 || urlSize < 2) return false;
+  while(importSpace(*rawUrl)) ++rawUrl;
+  size_t urlLen = strlen(rawUrl);
+  while(urlLen && importSpace(rawUrl[urlLen - 1])) --urlLen;
+  if(urlLen < 8 || urlLen >= urlSize) return false;
+  memcpy(url, rawUrl, urlLen);
+  url[urlLen] = '\0';
+  if(!validUrl(String(url))) return false;
+
+  if(rawName) {
+    while(importSpace(*rawName)) ++rawName;
+    size_t nameLen = strlen(rawName);
+    while(nameLen && importSpace(rawName[nameLen - 1])) --nameLen;
+    if(nameLen) {
+      if(nameLen >= nameSize) return false;
+      memcpy(name, rawName, nameLen);
+      name[nameLen] = '\0';
+      if(!validName(String(name), (int)nameSize)) return false;
+      return true;
+    }
+  }
+  importNameFromUrl(url, name, nameSize);
+  return true;
+}
+
+// Splits one import line ("name,url", "name|url", "name<TAB>url" or a bare URL).
+bool nrParseImportLine(const char *line, char *name, size_t nameSize,
+                       char *url, size_t urlSize)
+{
+  if(!line || !name || !url) return false;
+  while(importSpace(*line)) ++line;
+  const char *sep = nullptr;
+  for(const char *p = line; *p; ++p)
+    if(*p == ',' || *p == '|' || *p == '\t') { sep = p; break; }
+  if(!sep) return importPrepareStation(nullptr, line, name, nameSize, url, urlSize);
+  const size_t nameLen = (size_t)(sep - line);
+  if(nameLen >= nameSize || nameLen >= 128) return false;
+  char rawName[128];
+  memcpy(rawName, line, nameLen);
+  rawName[nameLen] = '\0';
+  return importPrepareStation(rawName, sep + 1, name, nameSize, url, urlSize);
+}
+
 String categoriesJSON()
 {
   // Kept for v2 API compatibility; only flat filters remain (no categories).
@@ -396,8 +473,118 @@ bool handleAdd(AsyncWebServerRequest *request)
   return true;
 }
 
+struct NrTarget {
+  int index;
+  bool builtin;
+  char url[NR_URL_MAX];
+};
+
+// Removes catalogue entries and keeps identity references (current/last/selected)
+// valid when custom station indexes shift after the catalogue is rebuilt.
+bool applyRemovals(const std::vector<NrTarget> &targets)
+{
+  auto urlOf = [](int index) -> String {
+    if(index < 0) return String("");
+    for(const NrEntry &e : entries)
+      if(e.index == index) return String(e.url);
+    return String("");
+  };
+  const String currentUrl = urlOf(currentStation);
+  const String lastUrl = urlOf(lastSuccessfulStation);
+  const String selectedUrl = urlOf(selected);
+  const int currentBefore = currentStation, lastBefore = lastSuccessfulStation;
+  const int selectedBefore = selected;
+  const std::vector<NrCustom> customsBefore = customs;
+  const std::vector<uint32_t> deletedBefore = deletedBuiltins;
+  const std::vector<uint32_t> favoritesBefore = favorites;
+  const std::vector<uint32_t> recentBefore = recentIds;
+  const uint32_t revisionBefore = revision;
+
+  for(const NrTarget &t : targets) {
+    const uint32_t id = hashUrl(t.url);
+    if(t.builtin) {
+      if(!contains(deletedBuiltins, id)) deletedBuiltins.push_back(id);
+    } else {
+      for(int i = 0; i < (int)customs.size(); ++i)
+        if(!strcmp(customs[i].url, t.url)) { customs.erase(customs.begin() + i); break; }
+    }
+    favorites.erase(std::remove(favorites.begin(), favorites.end(), id), favorites.end());
+    recentIds.erase(std::remove(recentIds.begin(), recentIds.end(), id), recentIds.end());
+  }
+  ++revision;
+  rebuildEntries();
+  auto reindex = [](const String &url) -> int {
+    return url.length() ? findEntry(url.c_str()) : -1;
+  };
+  currentStation = reindex(currentUrl);
+  lastSuccessfulStation = reindex(lastUrl);
+  const int newSelected = reindex(selectedUrl);
+  if(newSelected >= 0) selected = newSelected;
+  if(!savePrefs()) {
+    customs = customsBefore;
+    deletedBuiltins = deletedBefore;
+    favorites = favoritesBefore;
+    recentIds = recentBefore;
+    revision = revisionBefore;
+    currentStation = currentBefore;
+    lastSuccessfulStation = lastBefore;
+    selected = selectedBefore;
+    rebuildEntries();
+    return false;
+  }
+  return true;
+}
+
+bool handleRemoveMany(AsyncWebServerRequest *request, const String &items)
+{
+  if(items.length() > 16384)
+    return (sendError(request, 400, "删除列表过长"), true);
+  std::vector<NrTarget> targets;
+  int stale = 0, start = 0;
+  while(start <= (int)items.length()) {
+    const int nl = items.indexOf('\n', start);
+    String line = nl < 0 ? items.substring(start) : items.substring(start, nl);
+    start = (nl < 0) ? items.length() + 1 : nl + 1;
+    line.trim();
+    if(!line.length()) continue;
+    const int tab = line.indexOf('\t');
+    if(tab <= 0) return (sendError(request, 400, "删除参数无效"), true);
+    const String indexStr = line.substring(0, tab);
+    String url = line.substring(tab + 1);
+    url.trim();
+    bool numeric = indexStr.length() > 0;
+    for(int i = 0; i < (int)indexStr.length(); ++i)
+      if(indexStr[i] < '0' || indexStr[i] > '9') { numeric = false; break; }
+    const int index = numeric ? indexStr.toInt() : -1;
+    int position = -1;
+    for(int i = 0; i < (int)entries.size(); ++i)
+      if(entries[i].index == index && url == entries[i].url) { position = i; break; }
+    if(position < 0) { ++stale; continue; }
+    bool duplicate = false;
+    for(const NrTarget &t : targets)
+      if(t.index == index && !strcmp(t.url, entries[position].url)) { duplicate = true; break; }
+    if(duplicate) continue;
+    NrTarget target = {};
+    target.index = index;
+    target.builtin = entries[position].builtin;
+    strlcpy(target.url, entries[position].url, sizeof(target.url));
+    targets.push_back(target);
+  }
+  if(targets.empty())
+    return (sendError(request, stale ? 409 : 400,
+                      stale ? "列表已变化，请刷新后重试" : "缺少要删除的电台"), true);
+  if(!applyRemovals(targets)) return (sendError(request, 503, "删除电台失败"), true);
+  const String json = "{\"removed\":" + String((int)targets.size()) +
+                      ",\"stale\":" + String(stale) + "}";
+  request->send(200, "application/json", json);
+  return true;
+}
+
 bool handleRemove(AsyncWebServerRequest *request)
 {
+  const String items = param(request, "items");
+  if(items.length()) return handleRemoveMany(request, items);
+
   const String indexStr = param(request, "index");
   const String url = param(request, "url");
   if(!indexStr.length() || !validUrl(url))
@@ -408,21 +595,97 @@ bool handleRemove(AsyncWebServerRequest *request)
     if(entries[i].index == index && url == entries[i].url) { position = i; break; }
   if(position < 0) return (sendError(request, 409, "列表已变化，请刷新后重试"), false);
 
-  const NrEntry entry = entries[position];
-  const uint32_t id = hashUrl(entry.url);
-  if(entry.builtin) deletedBuiltins.push_back(id);
-  else {
-    for(int i = 0; i < (int)customs.size(); ++i)
-      if(NR_CUSTOM_INDEX + i == entry.index) { customs.erase(customs.begin() + i); break; }
-  }
-  favorites.erase(std::remove(favorites.begin(), favorites.end(), id), favorites.end());
-  recentIds.erase(std::remove(recentIds.begin(), recentIds.end(), id), recentIds.end());
-  if(currentStation == entry.index) currentStation = -1;
-  if(lastSuccessfulStation == entry.index) lastSuccessfulStation = -1;
-  ++revision;
-  if(!savePrefs()) return (sendError(request, 503, "删除电台失败"), false);
-  rebuildEntries();
+  NrTarget target = {};
+  target.index = entries[position].index;
+  target.builtin = entries[position].builtin;
+  strlcpy(target.url, entries[position].url, sizeof(target.url));
+  if(!applyRemovals({target})) return (sendError(request, 503, "删除电台失败"), false);
   sendStatus(request, 200);
+  return true;
+}
+
+bool handleImport(AsyncWebServerRequest *request)
+{
+  String text = param(request, "lines");
+  if(!text.length()) return (sendError(request, 400, "缺少导入内容"), true);
+  if(text.length() > 16384) return (sendError(request, 400, "导入内容过长，请分批导入"), true);
+  if(text.length() >= 3 && (unsigned char)text[0] == 0xEF &&
+     (unsigned char)text[1] == 0xBB && (unsigned char)text[2] == 0xBF)
+    text = text.substring(3); // strip UTF-8 BOM from text files
+
+  const std::vector<NrCustom> customsBefore = customs;
+  const uint32_t revisionBefore = revision;
+  std::vector<NrCustom> added;
+  int duplicates = 0, invalid = 0, overflow = 0, errorCount = 0;
+  char errors[5][48];
+  auto addError = [&](int lineNo, const char *message) {
+    if(errorCount >= 5) return;
+    snprintf(errors[errorCount], sizeof(errors[errorCount]), "第 %d 行：%s", lineNo, message);
+    ++errorCount;
+  };
+  auto existsInCatalog = [&](const char *url) {
+    if(findEntry(url) >= 0) return true;
+    for(const NrCustom &c : added)
+      if(!strcmp(c.url, url)) return true;
+    return false;
+  };
+
+  String pendingName;
+  int lineNo = 0, start = 0;
+  while(start <= (int)text.length()) {
+    const int nl = text.indexOf('\n', start);
+    String line = nl < 0 ? text.substring(start) : text.substring(start, nl);
+    start = (nl < 0) ? text.length() + 1 : nl + 1;
+    line.trim();
+    if(!line.length()) continue;
+    ++lineNo;
+    if(line.startsWith("#")) {
+      if(line.startsWith("#EXTINF")) {
+        const int comma = line.lastIndexOf(',');
+        pendingName = comma >= 0 ? line.substring(comma + 1) : String("");
+        pendingName.trim();
+      }
+      continue;
+    }
+    char name[96], url[256];
+    const bool ok = pendingName.length()
+      ? importPrepareStation(pendingName.c_str(), line.c_str(), name, sizeof(name), url, sizeof(url))
+      : nrParseImportLine(line.c_str(), name, sizeof(name), url, sizeof(url));
+    pendingName = "";
+    if(!ok) { ++invalid; addError(lineNo, "格式或地址无效"); continue; }
+    if(existsInCatalog(url)) { ++duplicates; continue; }
+    if((int)(customs.size() + added.size()) >= NR_CUSTOM_LIMIT) { ++overflow; continue; }
+    NrCustom rec = {};
+    rec.id = hashUrl(url);
+    rec.group = RADIO_GROUP_CNR;
+    strlcpy(rec.name, name, sizeof(rec.name));
+    strlcpy(rec.url, url, sizeof(rec.url));
+    added.push_back(rec);
+  }
+
+  if(!added.empty()) {
+    for(const NrCustom &c : added) customs.push_back(c);
+    ++revision;
+    if(!savePrefs()) {
+      customs = customsBefore;
+      revision = revisionBefore;
+      rebuildEntries();
+      return (sendError(request, 503, "保存电台失败"), true);
+    }
+    rebuildEntries();
+  }
+
+  String json = "{\"added\":" + String((int)added.size()) +
+                ",\"duplicates\":" + String(duplicates) +
+                ",\"invalid\":" + String(invalid) +
+                ",\"overflow\":" + String(overflow) +
+                ",\"errors\":[";
+  for(int i = 0; i < errorCount; ++i) {
+    if(i) json += ",";
+    json += "\"" + escapeJson(errors[i]) + "\"";
+  }
+  json += "]}";
+  request->send(200, "application/json", json);
   return true;
 }
 
@@ -703,6 +966,7 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     sendError(request, 405, "此操作需要 POST");
     return true;
   }
+  if(action == "import") return handleImport(request);
   if(action == "favorite") {
     const int index = param(request, "index").toInt();
     const String url = param(request, "url");
