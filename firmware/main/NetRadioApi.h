@@ -7,6 +7,7 @@ class AsyncWebServerRequest;
 
 // Unified station catalogue shared by the device UI and the Web v2 API.
 int nrStationCount();
+int nrStationIndexAt(int position);
 const char *nrStationName(int index);
 const char *nrStationUrl(int index);
 int nrStationGroup(int index);

@@ -588,7 +588,8 @@ struct AsyncWebServerRequest { int status = 0; };
 void sendStatus(AsyncWebServerRequest *r, int code = 200) { r->status = code; }
 void sendError(AsyncWebServerRequest *r, int code, const char *) { r->status = code; }
 static uint32_t revision = 1;
-static std::vector<int> entries;
+struct NrEntry { int index; char url[256]; };
+static std::vector<NrEntry> entries;
 static std::vector<uint32_t> recentIds;
 static int currentStation = -1, lastSuccessfulStation = -1, selected = 0;
 static bool networkMode = false, stopping = false, exiting = false, pending = false;
@@ -604,12 +605,12 @@ RadioPlayState playState = RADIO_STOPPED;
 int stopCalls = 0;
 void load() {}
 void savePrefs() {}
+int nrSelectedStation() { return selected; }
 void pushUnique(std::vector<uint32_t> &list, uint32_t id, size_t limit) {
   list.erase(std::remove(list.begin(), list.end(), id), list.end());
   list.insert(list.begin(), id);
   if(list.size() > limit) list.resize(limit);
 }
-int findEntry(const char *) { return -1; }
 uint32_t hashUrl(const char *) { return 0; }
 bool radioActive() { return radioActiveFlag; }
 RadioPlayState radioPlayState() { return playState; }
@@ -687,6 +688,23 @@ int main() {
   v2Check(requested == 13 && completed == 13, "retry exit keeps counters monotonic");
   v2Check(stopCalls == 0, "retry exit does not queue another stop when already stopped");
 
+  // Custom stations use indices 100+; lookup and selection must use the stable
+  // station index rather than the vector position.
+  entries.clear();
+  entries.push_back({0, "https://example.invalid/builtin"});
+  entries.push_back({100, "https://example.invalid/custom"});
+  v2Check(findEntry("https://example.invalid/custom") == 100,
+          "URL lookup returns the stable station index");
+  v2Check(findEntry("https://example.invalid/missing") == -1, "unknown URL has no station index");
+  v2Check(nrStationIndexAt(1) == 100 && nrStationIndexAt(2) == -1,
+          "position lookup maps to station index");
+  nrSelectStation(100);
+  v2Check(nrSelectedStation() == 100, "custom station index can be selected");
+  nrSelectStation(999);
+  v2Check(nrSelectedStation() == 100, "out-of-range selection clamps to the last station index");
+  nrSelectStation(-5);
+  v2Check(nrSelectedStation() == 0, "negative selection clamps to the first station index");
+
   failures = v2Failures; checks = v2Checks;
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures ? 1 : 0;
@@ -701,6 +719,9 @@ def v2_source():
         block(api, "void rememberAnalog()"),
         block(api, "void restoreAnalog()"),
         block(api, "void setPending("),
+        block(api, "int findEntry("),
+        block(api, "void nrSelectStation("),
+        block(api, "int nrStationIndexAt("),
         block(api, "void netRadioV2Tick()"),
         "bool v2HandleStopExit(AsyncWebServerRequest *request, const String &action) {\n"
         + block(api, '  if(action == "stop" || action == "exit")') + "\n  return false;\n}",

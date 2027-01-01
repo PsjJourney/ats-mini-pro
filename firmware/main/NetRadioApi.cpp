@@ -114,7 +114,9 @@ void rebuildEntries()
   for(int i = 0; i < (int)customs.size(); ++i)
     entries.push_back({NR_CUSTOM_INDEX + i, customs[i].name, customs[i].url,
                        (int)customs[i].group, false});
-  if(selected >= (int)entries.size()) selected = entries.empty() ? 0 : (int)entries.size() - 1;
+  if(std::none_of(entries.begin(), entries.end(),
+                  [](const NrEntry &e) { return e.index == selected; }))
+    selected = entries.empty() ? 0 : entries.front().index;
 }
 
 bool savePrefs()
@@ -183,11 +185,13 @@ void load()
   rebuildEntries();
 }
 
+// Returns the stable station index (entries[i].index), not the vector position:
+// built-in indices can be sparse after deletion and custom stations start at 100.
 int findEntry(const char *url)
 {
   load();
-  for(int i = 0; i < (int)entries.size(); ++i)
-    if(!strcmp(entries[i].url, url)) return i;
+  for(const NrEntry &e : entries)
+    if(!strcmp(e.url, url)) return e.index;
   return -1;
 }
 
@@ -479,9 +483,16 @@ void nrSelectStation(int index)
 {
   load();
   if(entries.empty()) return;
-  if(index < 0) index = 0;
-  if(index >= (int)entries.size()) index = entries.back().index;
+  const bool found = std::any_of(entries.begin(), entries.end(),
+                                 [index](const NrEntry &e) { return e.index == index; });
+  if(!found) index = (index < entries.front().index) ? entries.front().index : entries.back().index;
   for(const NrEntry &e : entries) if(e.index == index) { selected = index; savePrefs(); return; }
+}
+
+int nrStationIndexAt(int position)
+{
+  load();
+  return position >= 0 && position < (int)entries.size() ? entries[position].index : -1;
 }
 
 int nrSelectedStation() { load(); return selected; }
@@ -718,7 +729,7 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     if(!validUrl(url)) return (sendError(request, 400, "电台序号或 http(s) 地址无效"), true);
     const int target = findEntry(url.c_str());
     if(!startPlayback(url.c_str())) return (sendError(request, 400, "播放请求未完成"), true);
-    if(target >= 0) currentStation = target;
+    if(target >= 0) { currentStation = target; nrSelectStation(target); }
     sendStatus(request, 202);
     return true;
   }

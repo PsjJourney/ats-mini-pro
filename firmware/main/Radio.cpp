@@ -233,8 +233,10 @@ bool radioPlay(const char *url)
 {
   if(!url || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0)) return false;
   if(strlen(url) >= RADIO_URL_MAX) return false;
-  for(int i = 0; i < nrStationCount(); i++)
-    if(!strcmp(url, nrStationUrl(i))) { nrSelectStation(i); break; }
+  for(int i = 0; i < nrStationCount(); i++) {
+    const int index = nrStationIndexAt(i);
+    if(index >= 0 && !strcmp(url, nrStationUrl(index))) { nrSelectStation(index); break; }
+  }
   return sendCommand(RADIO_CMD_PLAY, url);
 }
 
@@ -356,8 +358,12 @@ void radioCycleStation(int delta)
 {
   const int count = nrStationCount();
   if(count <= 0) return;
-  const int next = (nrSelectedStation() + delta % count + count) % count;
-  radioPlayStation(next);
+  int position = 0;
+  for(int i = 0; i < count; i++)
+    if(nrStationIndexAt(i) == nrSelectedStation()) { position = i; break; }
+  position = (position + delta % count + count) % count;
+  const int next = nrStationIndexAt(position);
+  if(next >= 0) radioPlayStation(next);
 }
 
 void radioToggleFavorite(int index)
