@@ -52,6 +52,10 @@ CONFIG_BT_BLUEDROID_ENABLED=n
 # (start_ssl_client, ssl_init, ...) when PSK ciphersuite modes are enabled; without this
 # the whole implementation is #warning'd out -> undefined references at link. ---
 CONFIG_MBEDTLS_PSK_MODES=y
+# HTTPS streams need ~20 KB of contiguous buffers for mbedtls_ssl_setup(); internal
+# heap fragments under Web/Wi-Fi/LVGL load (MBEDTLS_ERR_SSL_ALLOC_FAILED = -32512).
+# Allocate mbedTLS buffers from the 8 MB OPI PSRAM instead.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 # --- LVGL fonts used by Ui.cpp (default build only ships montserrat_14) ---
 # Our custom Orbitron font (lv_font_conv) is compressed → LVGL must decode it.

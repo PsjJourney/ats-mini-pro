@@ -110,6 +110,9 @@ void portEXIT_CRITICAL(portMUX_TYPE *) {}
 constexpr int pdTRUE = 1;
 int pdMS_TO_TICKS(int n) { return n; }
 void esp_rom_printf(const char *, ...) {}
+enum { MALLOC_CAP_INTERNAL = 4, MALLOC_CAP_SPIRAM = 1, MALLOC_CAP_8BIT = 2 };
+size_t heap_caps_get_free_size(int) { return 40000; }
+size_t heap_caps_get_largest_free_block(int) { return 20000; }
 bool muteOn(uint8_t, int = 2);
 bool sleepOn(int state = 2) {
   if(state != 2) { sleepEnabled = state; ++sleepCalls; }

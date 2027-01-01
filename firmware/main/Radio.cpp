@@ -11,6 +11,7 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <esp_rom_sys.h>
+#include "esp_heap_caps.h"
 #include <vector>
 #include <algorithm>
 #include "RadioCatalog.h"
@@ -153,7 +154,12 @@ void executeCommand(const RadioCommand &cmd)
       stationName[0] = '\0';
       streamTitle[0] = '\0';
       playState = RADIO_CONNECTING;
+      esp_rom_printf("[radio] play url=%s int=%u/%u psram=%u\n", cmd.url,
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
       if(!audio.connecttohost(cmd.url)) {
+        esp_rom_printf("[radio] play request rejected: %s\n", cmd.url);
         leaveNetworkAudio();
         playState = RADIO_ERROR;
       }
@@ -183,6 +189,10 @@ void radioTask(void *)
       // HTTP/header/decoder failures can stop Audio without an EOF callback.
       // Release the audio path so the UI can retry and analog controls work again.
       if(!audio.isRunning() || playState == RADIO_ERROR) {
+        esp_rom_printf("[radio] stream failed: state=%d url=%s int=%u/%u\n",
+                       (int)playState, lastUrl,
+                       (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         leaveNetworkAudio();
         playState = RADIO_ERROR;
         continue;
