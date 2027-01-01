@@ -971,6 +971,41 @@ void loop()
   radioTick();
   netRadioV2Tick();
 
+  // Push network-radio changes (audio start, metadata, volume/mute, list page)
+  // to the device screen immediately instead of waiting for the 5 s background
+  // refresh, which otherwise makes "播放中" appear seconds after audio starts.
+  static RadioPlayState lastRadioPlayState = RADIO_STOPPED;
+  static int lastRadioCurrent = -1, lastRadioSelected = -1, lastRadioVolume = -1;
+  static bool lastRadioMuted = false, lastRadioList = false, lastRadioCategory = false;
+  static char lastRadioStation[128] = "", lastRadioTitle[256] = "";
+  if(currentCmd == CMD_RADIO) {
+    const RadioPlayState ps = radioPlayState();
+    const int current = radioCurrentStationIndex();
+    const int selected = radioSelectedStation();
+    const int vol = volume;
+    const bool mutedNow = radioMuted();
+    const bool listMode = netRadioListMode();
+    const bool categoryMode = netRadioCategoryMode();
+    const char *station = radioStationName();
+    const char *title = radioStreamTitle();
+    if(ps != lastRadioPlayState || current != lastRadioCurrent ||
+       selected != lastRadioSelected || vol != lastRadioVolume ||
+       mutedNow != lastRadioMuted || listMode != lastRadioList ||
+       categoryMode != lastRadioCategory ||
+       strcmp(station, lastRadioStation) != 0 || strcmp(title, lastRadioTitle) != 0) {
+      needRedraw = true;
+      lastRadioPlayState = ps;
+      lastRadioCurrent = current;
+      lastRadioSelected = selected;
+      lastRadioVolume = vol;
+      lastRadioMuted = mutedNow;
+      lastRadioList = listMode;
+      lastRadioCategory = categoryMode;
+      strlcpy(lastRadioStation, station, sizeof(lastRadioStation));
+      strlcpy(lastRadioTitle, title, sizeof(lastRadioTitle));
+    }
+  }
+
   // Disable commands control
   if((currentTime - elapsedCommand) > ELAPSED_COMMAND)
   {
