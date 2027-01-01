@@ -979,6 +979,18 @@ void loop()
     needRedraw = true;
   }
 
+  // A Web switch to network radio opens the Net Radio playback page on the
+  // device, mirroring the menu entry path (select the active station).
+  if(netRadioTakePageEnter() && currentCmd != CMD_RADIO) {
+    currentCmd = CMD_RADIO;
+    netRadioPageEnter();
+    if(radioActive()) {
+      const int current = radioCurrentStationIndex();
+      if(current >= 0) radioSelectStation(current);
+    }
+    needRedraw = true;
+  }
+
   // Push network-radio changes (audio start, metadata, volume/mute, list page)
   // to the device screen immediately instead of waiting for the 5 s background
   // refresh, which otherwise makes "播放中" appear seconds after audio starts.

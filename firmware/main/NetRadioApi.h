@@ -33,5 +33,6 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action);
 void netRadioV2Tick();
 void netRadioV2NotifyAnalog();
 bool netRadioTakePageExit();
+bool netRadioTakePageEnter();
 
 #endif

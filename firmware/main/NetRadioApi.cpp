@@ -41,6 +41,7 @@ struct NrCustom {
 
 static bool loaded = false, catalogError = false;
 static bool pageExitRequested = false; // main loop returns the device UI to analog radio
+static bool pageEnterRequested = false; // main loop opens the Net Radio playback page
 static uint32_t revision = 1;
 static std::vector<NrEntry> entries;
 static std::vector<NrCustom> customs;
@@ -361,6 +362,9 @@ bool startPlayback(const char *url)
     ++completed;
     return false;
   }
+  // A Web switch to network radio opens the device's Net Radio playback page.
+  pageEnterRequested = true;
+  pageExitRequested = false;
   return true;
 }
 
@@ -578,12 +582,20 @@ void netRadioV2NotifyAnalog()
   commandError = "";
   analogSaved = false;
   pageExitRequested = false; // device UI is already leaving the page itself
+  pageEnterRequested = false;
 }
 
 bool netRadioTakePageExit()
 {
   const bool requested = pageExitRequested;
   pageExitRequested = false;
+  return requested;
+}
+
+bool netRadioTakePageEnter()
+{
+  const bool requested = pageEnterRequested;
+  pageEnterRequested = false;
   return requested;
 }
 
@@ -628,6 +640,7 @@ void netRadioV2Tick()
         restoreAnalog();
         networkMode = false;
         pageExitRequested = true;
+        pageEnterRequested = false;
       }
       pending = false;
       stopping = false;
@@ -642,6 +655,7 @@ void netRadioV2Tick()
         restoreAnalog();
         networkMode = false;
         pageExitRequested = true;
+        pageEnterRequested = false;
       }
       pending = false;
       stopping = false;
@@ -752,7 +766,12 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     const bool stopped = !radioActive() && (ps == RADIO_STOPPED || ps == RADIO_ERROR);
     if(stopped && (action == "exit" || networkMode)) {
       // Also recovers a pending/exiting state left by an earlier failed stop.
-      if(action == "exit") { restoreAnalog(); networkMode = false; pageExitRequested = true; }
+      if(action == "exit") {
+        restoreAnalog();
+        networkMode = false;
+        pageExitRequested = true;
+        pageEnterRequested = false;
+      }
       pending = false; stopping = false; exiting = false; commandError = "";
       ++requested; completed = requested;
       sendStatus(request, 200);

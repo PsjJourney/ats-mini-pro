@@ -601,6 +601,9 @@ static uint8_t savedAnalogVolume = 0;
 static bool savedAnalogMuted = false, analogSaved = false;
 static uint32_t lastPlayingId = 0;
 static bool pageExitRequested = false;
+static bool pageEnterRequested = false;
+bool radioPlayAccepted = true;
+bool radioPlay(const char *) { return radioPlayAccepted; }
 uint8_t volume = 20;
 bool mutedFlag = false, radioActiveFlag = false, stopSent = false;
 RadioPlayState playState = RADIO_STOPPED;
@@ -635,7 +638,7 @@ void v2Reset() {
   requested = 0; completed = 0; actionStart = now_ms; commandError = "";
   pendingAction = NR_STOP; analogSaved = false; savedAnalogMuted = false;
   radioActiveFlag = false; playState = RADIO_STOPPED; stopSent = false; stopCalls = 0;
-  pageExitRequested = false;
+  pageExitRequested = false; pageEnterRequested = false; radioPlayAccepted = true;
 }
 int main() {
   int failures = 0, checks = 0;
@@ -645,13 +648,14 @@ int main() {
   now_ms = 1000; networkMode = true; analogSaved = true; mutedFlag = true;
   pending = true; stopping = true; exiting = true; pendingAction = NR_EXIT;
   requested = 10; completed = 7; commandError = "stop_timeout"; actionStart = now_ms;
-  playState = RADIO_ERROR;
+  playState = RADIO_ERROR; pageEnterRequested = true;
   now_ms += NR_CMD_ACK_MS; netRadioV2Tick();
   v2Check(!pending && !stopping && !exiting && !networkMode, "exit completes after stream error");
   v2Check(completed == requested && commandError == "", "exit after stream error clears stale error");
   v2Check(!analogSaved && !mutedFlag, "exit restores analog volume and mute");
   v2Check(netRadioTakePageExit(), "exit requests the device page to return to analog radio");
   v2Check(!netRadioTakePageExit(), "page exit request is consumed once");
+  v2Check(!netRadioTakePageEnter(), "exit completion cancels a pending page enter request");
 
   // Stop must acknowledge a failed stream while keeping network mode.
   v2Reset();
@@ -696,6 +700,29 @@ int main() {
   v2Check(stopCalls == 0, "retry exit does not queue another stop when already stopped");
   v2Check(netRadioTakePageExit(), "retry exit also requests the device page to return");
 
+  // A Web switch to network radio opens the device's Net Radio playback page.
+  v2Reset();
+  now_ms = 6000;
+  v2Check(startPlayback("https://example.invalid/station"), "web play starts playback");
+  v2Check(netRadioTakePageEnter(), "web play requests the device to open the Net Radio page");
+  v2Check(!netRadioTakePageEnter(), "page enter request is consumed once");
+
+  v2Reset();
+  radioPlayAccepted = false;
+  v2Check(!startPlayback("https://example.invalid/station"), "rejected web play fails");
+  v2Check(!netRadioTakePageEnter(), "rejected web play does not open the Net Radio page");
+  radioPlayAccepted = true;
+
+  // Exiting immediately after a Web play cancels the pending page enter request.
+  v2Reset();
+  startPlayback("https://example.invalid/station");
+  radioActiveFlag = false; playState = RADIO_ERROR;
+  AsyncWebServerRequest reqExit;
+  v2Check(v2HandleStopExit(&reqExit, "exit") && reqExit.status == 200,
+          "exit right after web play returns 200 when stopped");
+  v2Check(netRadioTakePageExit(), "exit right after web play requests leaving the page");
+  v2Check(!netRadioTakePageEnter(), "exit right after web play cancels the page enter request");
+
   // Custom stations use indices 100+; lookup and selection must use the stable
   // station index rather than the vector position.
   entries.clear();
@@ -730,6 +757,8 @@ def v2_source():
         block(api, "int findEntry("),
         block(api, "void nrSelectStation("),
         block(api, "bool netRadioTakePageExit("),
+        block(api, "bool netRadioTakePageEnter("),
+        block(api, "bool startPlayback("),
         block(api, "int nrStationIndexAt("),
         block(api, "void netRadioV2Tick()"),
         "bool v2HandleStopExit(AsyncWebServerRequest *request, const String &action) {\n"
