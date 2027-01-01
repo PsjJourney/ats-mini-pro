@@ -1,25 +1,25 @@
 # Network radio playback screen
 
 The 320×170 screen follows the supplied device photo: a compact header, a large
-station name, the station's catalogue category below it, playback status at the
-lower left, and a numeric volume plus bar at the lower right. Three aligned hints
+station name, the stream title (or **网络电台** when no metadata is available) below it,
+playback status at the lower left, and a numeric volume plus bar at the lower right. Three aligned hints
 sit below a divider. Long station names scroll within the title area.
 
 The home footer follows playback state: tap to play, stop, cancel a connection,
-or retry a failure. Rotate adjusts volume and hold opens categories. Muted text
-separates category, volume units and hints from the station name and volume value.
+or retry a failure. Rotate adjusts volume and hold opens the flat filters
+(**全部 / 收藏 / 最近**). Muted text
+separates the title line, volume units and hints from the station name and volume value.
 A thin line above the footer follows the actual debounced 0.5-second hold timer;
 it clears on release or after the one-shot action, and stays hidden on station Back.
-Category and station lists label their Back rows with an arrow and destination.
-The category list also has an explicit Exit row. Both this row and the category
+Filter and station lists label their Back rows with an arrow and destination.
+The filter list also has an explicit Exit row. Both this row and the filter
 hold enqueue a stop before leaving for the receiver screen. Back preserves playback.
 List hints follow the selected action, including removing an existing favourite.
 The header shows Wi-Fi and battery icons on this page; the clock and numerical
 battery voltage remain available on the other screens.
 
-`Radio.cpp::radioStationCategoryName()` supplies the category of the displayed
-station, independently of the currently selected browser category. The playback
-page displays this category instead of stream-title metadata.
+The playback page displays `radioStreamTitle()` metadata and falls back to
+**网络电台**; there are no station categories.
 
 ## Rendering a preview
 

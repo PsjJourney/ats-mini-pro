@@ -39,7 +39,8 @@ bool radioPlayStation(int index);
 void radioCycleStation(int delta);
 void radioToggleFavorite(int index);
 
-// Category browser: category -1 is the favourite list, 0 is China National Radio.
+// Flat filter browser (no station categories): rows pass -1, 0, 1 for
+// 全部 / 收藏 / 最近; NetRadioApi also accepts the Web filter ids -2 / -1 / -3.
 int radioCategoryCount();
 const char *radioCategoryName(int category);
 int radioCategoryStationCount(int category);

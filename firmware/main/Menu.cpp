@@ -870,7 +870,7 @@ static void doMenu(int16_t enc)
 static bool netRadioAnalogMuted = false;
 static bool netRadioBrowserVisible = false;
 static bool netRadioCategoryVisible = false;
-static int netRadioCategory = 0; // -1: Back; 0: favourites; category count: Exit.
+static int netRadioCategory = 0; // -1: Back; 0..2: flat filters; category count: Exit.
 static int categoryCursor = 0; // -1 is the Back row; >=0 indexes stations.
 static unsigned char netRadioHold = 0;
 

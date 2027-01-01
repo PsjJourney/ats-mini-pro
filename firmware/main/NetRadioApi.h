@@ -18,9 +18,12 @@ int nrSelectedStation();
 int nrCurrentStationIndex();
 uint32_t nrStationId(const char *url);
 
+// Flat list filters only (no station categories): 0/-2 all, 1/-1 favourites, 2/-3 recent.
 int nrCategoryCount();
-int nrCategoryId(int position); // -1 favourites, 0.. built-in groups, >=5 custom groups
+int nrCategoryId(int position);
 const char *nrCategoryName(int id);
+int nrCategoryStationCount(int filterOrPosition);
+int nrCategoryStationAt(int filterOrPosition, int position);
 int nrCatalogRevision();
 
 // Web v2 status object and command handling (mode changes run in the main loop).

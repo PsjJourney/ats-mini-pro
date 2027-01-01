@@ -30,8 +30,8 @@ replaced by a native `esp_lcd` + LVGL 9 UI, and the new features below were adde
   Themed `/config` (WiFi/login/timezone) and a `/mcp` helper page.
 - **Network radio** — stream MP3/AAC/HLS radio through the board's I2S DAC using
   ESP32-audioI2S. Includes an LVGL station browser and a Web control view (top bar
-  「普通收音 / 网络电台」): station list, categories/search, favourites, recents,
-  custom station add/remove, temporary URL playback, volume/mute and ICY status,
+  「普通收音 / 网络电台」): flat station list with all/favourites/recent filters,
+  search, custom station add/remove, temporary URL playback, volume/mute and ICY status,
   synchronized with the device. Design and verification notes in
   [`docs/research/network-radio-web-control-plan.md`](docs/research/network-radio-web-control-plan.md).
 - **Serial / BLE** control (single-char protocol, incl. absolute `F<freq>` tune).
@@ -108,7 +108,7 @@ All endpoints return the status JSON (or `{"error": …}`).
 |----------|--------|
 | `GET /api/status` | — |
 | `GET /api/diagnostics` | Network lifecycle, listener state and internal/PSRAM heap metrics; see [Web recovery](docs/web-recovery.md) |
-| `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `resume`, `stop` (stops audio, stays in network mode), `exit` (stops audio and restores analog), `next`, `prev`, `mute&value=0\|1`, `volume&value=0..63`, `favorite&index=N&value=0\|1`, POST `add` (`name`/`url`/`group`/`groupName`) and `remove` (`index`/`url`), GET `list&category=N` (`-3` recent, `-2` all, `-1` favourites), `categories`, or no params for status |
+| `GET/POST /api/radio` | `action=play&index=N` or `action=play&url=http://...`, `resume`, `stop` (stops audio, stays in network mode), `exit` (stops audio and restores analog), `next`, `prev`, `mute&value=0\|1`, `volume&value=0..63`, `favorite&index=N&value=0\|1`, POST `add` (`name`/`url`; `group`/`groupName` are ignored) and `remove` (`index`/`url`), GET `list&category=N` (`-3` recent, `-2` all, `-1` favourites), `categories` (flat filters only), or no params for status |
 | `GET/POST /api/tune` | `freq=N` (band units: FM 10 kHz, AM/SSB kHz) |
 | `GET/POST /api/mode` | `dir=up\|down` |
 | `GET/POST /api/band` | `dir=up\|down` or `index=N` |
@@ -143,23 +143,24 @@ queued command; wait for the state to settle before treating playback or exit as
 `stop` keeps network mode; use `exit` to return to analog radio.
 
 On the device, open **Menu → Net Radio**. The home page shows the current stream;
-rotate for volume, tap to play/stop and hold for 0.5 seconds to open categories.
-Rotation while holding the button is ignored; each hold performs only one action.
-A thin progress line indicates the hold threshold; footer hints follow the current
-playback state (play, stop, cancel connection or retry).
-In categories, rotate and short-press to open a list; in a station list, short-press
+rotate for volume, tap to play/stop and hold for 0.5 seconds to open the flat filters
+(**全部 / 收藏 / 最近**). Rotation while holding the button is ignored; each hold performs
+only one action. A thin progress line indicates the hold threshold; footer hints follow
+the current playback state (play, stop, cancel connection or retry).
+In the filter list, rotate and short-press to open a list; in a station list, short-press
 plays the selection (or returns home if it is already playing) and long-press toggles
 the favourite marker. Both lists have a first **Back** row: short-press it to return
-from stations to categories, or from categories to the radio home, without changing
-playback. The rows explicitly say **返回分类** or **返回播放页**. Empty favourites
-still show Back. Select **退出网络电台** in categories, or long-press there, to stop
-network playback and return to the receiver screen. The catalogue contains
-one entry, **中国之声** (Voice of China), in the 央广 category. The first boot of
-this catalogue revision clears the previous radio catalogue preferences, favourites
-and selected station. Other device settings are retained; new favourites persist
-across reboots.
-`action=categories` returns category counts and `action=list&category=N` filters the
-list (`-1` = favourites).
+from stations to filters, or from filters to the radio home, without changing playback.
+The rows explicitly say **返回筛选** or **返回播放页**. Empty favourites still show Back.
+Select **退出网络电台** in filters, or long-press there, to stop network playback and
+return to the receiver screen. The catalogue is a flat list containing **中国之声**
+(Voice of China) on first boot; there are no station categories and the add form only
+asks for name and URL. The first boot of this catalogue revision clears the previous
+radio catalogue preferences, favourites and selected station. Other device settings are
+retained; new favourites persist across reboots.
+`action=categories` returns only the three flat filters (全部 / 收藏 / 最近) and
+`action=list&category=N` filters the list (`-2` = all, `-1` = favourites, `-3` = recent;
+legacy category ids return the flat list).
 
 Network playback owns GPIO3/GPIO10 and disables analog tuning, seek and scan until stopped.
 The CPU runs at 240 MHz while the network player is active.

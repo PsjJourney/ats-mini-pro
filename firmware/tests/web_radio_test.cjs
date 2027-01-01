@@ -14,9 +14,8 @@ const catalog = Array.from({length:24}, (_,i) => ({index:i,name:i ? `测试电�
 let offline = false, failList = false, holdExit = false, failCatalog = false, generation = 0;
 const state = {firmware:'mock-v2',frequency:10300,frequencyDisplay:'103.00 MHz',mode:'FM',band:'VHF',bandMin:6400,bandMax:10800,step:10,bandwidth:'Auto',volume:18,rssi:42,snr:25,agc:'Auto',squelch:0,bfo:0,stationName:'模拟普通收音',wifiStatus:2};
 const radio = state.radio = {version:2,mode:'analog',playState:0,currentStation:-1,lastSuccessfulStation:-1,station:'',title:'',url:'',volume:18,muted:false,favorite:false,stopping:false,exiting:false,pending:false,retry:0,catalogRevision:0,requested:0,completed:0,commandError:'',errorCode:'',uptime:1,catalogEditable:true,customCount:0,customLimit:32};
-let customGroups=[];
-Object.assign(radio,{categoryEditable:true,customCategoryCount:0,customCategoryLimit:8});
-const snapshot = () => {radio.uptime++;radio.customCount=catalog.filter(s=>!s.builtin).length;radio.customCategoryCount=customGroups.length;state.radioActive = radio.mode==='network' && radio.playState!==0;return structuredClone(state);};
+Object.assign(radio,{categoryEditable:false,customCategoryCount:0,customCategoryLimit:0});
+const snapshot = () => {radio.uptime++;radio.customCount=catalog.filter(s=>!s.builtin).length;state.radioActive = radio.mode==='network' && radio.playState!==0;return structuredClone(state);};
 const server = http.createServer(async(req,res)=>{
   try {
     const url = new URL(req.url,'http://localhost');
@@ -29,7 +28,7 @@ const server = http.createServer(async(req,res)=>{
       if(url.pathname==='/api/memory') return reply([]);
       if(url.pathname==='/api/radio') {
         const action=p.get('action');
-        if(action==='categories') return reply([...[-2,-1,-3,0].map((index,i)=>({index,name:['全部','收藏','最近','测试分组'][i],custom:false,count:index===-1?catalog.filter(s=>s.favorite).length:catalog.length})),...customGroups.map(g=>({...g,custom:true,count:catalog.filter(s=>s.group===g.index).length}))]);
+        if(action==='categories') return reply([{index:-2,name:'全部',custom:false,count:catalog.length},{index:-1,name:'收藏',custom:false,count:catalog.filter(s=>s.favorite).length},{index:-3,name:'最近',custom:false,count:catalog.filter(s=>s.index===radio.lastSuccessfulStation).length}]);
         if(action==='list') return failList ? reply({error:'模拟列表故障'},500) : reply(p.get('category')==='-3'?catalog.filter(s=>s.index===radio.lastSuccessfulStation):catalog);
         requests.push({method:req.method,action,...Object.fromEntries(p)});
         assert.equal(req.method,'POST');
@@ -37,27 +36,12 @@ const server = http.createServer(async(req,res)=>{
           if(failCatalog)return reply({error:'模拟存储失败'},503);
           if(action==='add') {
             if(catalog.some(s=>s.url===p.get('url')))return reply({error:'该地址已在列表中'},409);
-            let group=+p.get('group');
-            if(p.get('group')==='new') {
-              const name=p.get('groupName').trim();
-              if(name==='测试分组') group=0;
-              else {
-                let existing=customGroups.find(g=>g.name===name);
-                if(!existing) {
-                  if(customGroups.length>=8)return reply({error:'分类已满'},409);
-                  group=5;while(customGroups.some(g=>g.index===group))group++;
-                  existing={index:group,name};customGroups.push(existing);
-                }
-                group=existing.index;
-              }
-            } else if(group>=5 && !customGroups.some(g=>g.index===group&&g.name===p.get('groupName')))return reply({error:'分类已变化'},409);
             const index=Math.max(23,...catalog.map(s=>s.index))+1;
-            catalog.push({index,name:p.get('name'),url:p.get('url'),group,favorite:false,builtin:false});
+            catalog.push({index,name:p.get('name'),url:p.get('url'),group:0,favorite:false,builtin:false});
           } else {
             const position=catalog.findIndex(s=>s.index===+p.get('index') && s.url===p.get('url'));
             if(position<0)return reply({error:'列表已变化，请刷新后重试'},409);
             const [removed]=catalog.splice(position,1);
-            customGroups=customGroups.filter(g=>catalog.some(s=>s.group===g.index));
             if(radio.currentStation===removed.index){radio.currentStation=-1;radio.station='';radio.favorite=false;}
             if(radio.lastSuccessfulStation===removed.index)radio.lastSuccessfulStation=-1;
           }
@@ -122,7 +106,14 @@ const server = http.createServer(async(req,res)=>{
     await check("document.querySelector('#net-list small').textContent.includes('2 条线路，失败自动切换')",'multiple sources shown in one station row');
     await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}))");await delay(350);assert.equal(requests.length,0);console.log('PASS network browsing blocks analog shortcuts');
     await check("document.querySelector('#net-list strong').textContent==='<测试 & 电台>' && !document.querySelector('#net-list strong').children.length",'station text escaped');
+    await check("[...document.querySelectorAll('#net-filters button')].map(b=>b.textContent).join('|')==='全部 (24)|收藏 (0)|最近 (0)'",'flat filters show counts');
+    await evaluate("document.querySelector('#net-filters [data-filter=\\'-3\\']').click()");await waitFor("document.querySelector('#net-list').textContent.includes('还没有成功播放记录')");console.log('PASS recent filter empty state');
+    await evaluate("document.querySelector('#net-filters [data-filter=\\'-2\\']').click()");await waitFor("document.querySelectorAll('#net-list li').length===24");console.log('PASS all filter restores flat list');
     await evaluate("document.querySelector('[data-key=fav-0]').click()");await waitFor("document.querySelector('[data-key=fav-0]').getAttribute('aria-pressed')==='true'");assert.equal(radio.playState,0);
+    await waitFor("document.querySelector('#net-filters [data-filter=\\'-1\\']').textContent==='收藏 (1)'");
+    await evaluate("document.querySelector('#net-filters [data-filter=\\'-1\\']').click()");await waitFor("document.querySelectorAll('#net-list li').length===1");
+    await check("document.querySelector('#net-list strong').textContent==='<测试 & 电台>'",'favourites filter shows only favourites');
+    await evaluate("document.querySelector('#net-filters [data-filter=\\'-2\\']').click()");await waitFor("document.querySelectorAll('#net-list li').length===24");
     await evaluate("document.querySelector('[data-key=play-1]').click();document.querySelector('#net-main').click()");await delay(600);await refresh();assert.equal(radio.playState,0);console.log('PASS cancel before play response prevents late playback');
     await evaluate("document.querySelector('[data-key=play-0]').click()");await waitFor("document.querySelector('#net-state').textContent.startsWith('播放中')");
     const plays=requests.filter(r=>r.action==='play').length;await evaluate("document.querySelector('[data-key=play-0]').click()");await delay(100);assert.equal(requests.filter(r=>r.action==='play').length,plays);console.log('PASS same station does not reconnect');
@@ -179,30 +170,15 @@ const server = http.createServer(async(req,res)=>{
     await click('net-add');await check("document.querySelector('#net-add-dialog').getBoundingClientRect().right<=320",'add dialog fits 320px');
     shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(outDir,'web-radio-add-mobile.png'),Buffer.from(shot.data,'base64'));
     await evaluate("document.querySelector('#net-add-dialog [data-catalog-close]').click()");await click('net-back');await check("document.querySelector('#net-manage').getAttribute('aria-pressed')==='false'",'final Back leaves management');
-    const categoryTransport=playbackRequests();
-    await click('net-add');await check("[...document.querySelector('#net-add-group').options].some(o=>o.value==='new')",'new category option available');
-    await evaluate("document.querySelector('#net-add-group').value='new';document.querySelector('#net-add-group').dispatchEvent(new Event('change'))");
-    await fillAdd('分类测试台','https://example.invalid/category-a');
-    await evaluate("document.querySelector('#net-add-group-name').value='长'.repeat(16)");
-    const beforeLong=requests.length;await submitAdd();assert.equal(requests.length,beforeLong);
-    await check("document.querySelector('#net-add-error').textContent.includes('47')",'category UTF-8 byte limit enforced');
-    await evaluate("document.querySelector('#net-add-group-name').value='本地 <电台>'");
-    failCatalog=true;await submitAdd();await waitFor("!document.querySelector('#net-add-save').disabled");
-    await check("document.querySelector('#net-add-dialog').open && document.querySelector('#net-add-group-name').value==='本地 <电台>'",'category input survives failed save');assert.equal(customGroups.length,0);
-    failCatalog=false;await submitAdd();await waitFor("!document.querySelector('#net-add-dialog').open && document.querySelector('[data-key=category-5]')?.getAttribute('aria-pressed')==='true'");
-    assert.equal(customGroups.length,1);await check("document.querySelector('[data-key=category-5]').textContent.includes('本地 <电台>')",'custom category renders as plain text and becomes selected');
-    await click('net-add');await check("document.querySelector('#net-add-group').value==='5' && document.querySelector('#net-add-group-fields').hidden",'saved custom category selectable');
-    await fillAdd('第二台','https://example.invalid/category-b');await submitAdd();await waitFor("!document.querySelector('#net-add-dialog').open");
-    assert.equal(requests.filter(r=>r.action==='add').at(-1).groupName,'本地 <电台>');
-    await click('net-add');await evaluate("document.querySelector('#net-add-group').value='new';document.querySelector('#net-add-group').dispatchEvent(new Event('change'));document.querySelector('#net-add-group-name').value='本地 <电台>'");
-    await fillAdd('第三台','https://example.invalid/category-c');await submitAdd();await waitFor("!document.querySelector('#net-add-dialog').open");assert.equal(customGroups.length,1);
-    await click('net-add');await evaluate("document.querySelector('#net-add-group').value='new';document.querySelector('#net-add-group').dispatchEvent(new Event('change'))");
-    await check("document.querySelector('#net-add-dialog').getBoundingClientRect().right<=320 && !document.querySelector('#net-add-group-fields').hidden",'new category form fits mobile');
-    shot=await send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(outDir,'web-radio-new-category-mobile.png'),Buffer.from(shot.data,'base64'));
-    await evaluate("document.querySelector('#net-add-dialog [data-catalog-close]').click()");await click('net-manage');
-    for(const entry of catalog.filter(s=>s.group===5)) {await evaluate(`document.querySelector('[data-key=delete-${entry.index}]').click()`);await click('net-delete-confirm');await waitFor("!document.querySelector('#net-delete-dialog').open");}
-    await waitFor("!document.querySelector('[data-key=category-5]')");assert.equal(customGroups.length,0);assert.equal(playbackRequests(),categoryTransport);
-    radio.categoryEditable=false;await refresh();await click('net-add');await check("![...document.querySelector('#net-add-group').options].some(o=>o.value==='new')",'older firmware hides custom category creation');await evaluate("document.querySelector('#net-add-dialog [data-catalog-close]').click()");
+    const flatTransport=playbackRequests();
+    await click('net-add');await check("!document.querySelector('#net-add-group') && !document.querySelector('#net-add-group-fields') && document.querySelector('#net-add-dialog').getBoundingClientRect().right<=320",'flat add form has no category fields and fits mobile');
+    await fillAdd('扁平列表台','https://example.invalid/flat-a');await submitAdd();await waitFor("!document.querySelector('#net-add-dialog').open && document.querySelector('#net-list').textContent.includes('扁平列表台')");
+    assert.equal(requests.filter(r=>r.action==='add').at(-1).groupName,undefined);assert.equal(requests.filter(r=>r.action==='add').at(-1).group,undefined);
+    await waitFor("document.querySelector('#net-filters [data-filter=\\'-2\\']').textContent.startsWith('全部 (')");
+    await click('net-manage');
+    const flatEntry=catalog.find(s=>s.url==='https://example.invalid/flat-a');
+    await evaluate(`document.querySelector('[data-key=delete-${flatEntry.index}]').click()`);await click('net-delete-confirm');await waitFor(`!document.querySelector('#net-delete-dialog').open && !document.querySelector('[data-key=delete-${flatEntry.index}]')`);
+    assert.equal(playbackRequests(),flatTransport);
     radio.catalogEditable=false;await refresh();await check("document.querySelector('#net-add').disabled && document.querySelector('#net-manage').disabled",'old firmware cannot edit catalogue');
     radio.version=1;await refresh();await check("!document.querySelector('#net-capability').hidden && document.querySelector('#net-main').disabled && document.querySelector('#tune-up').disabled",'mismatched firmware disables incompatible controls');
     assert.deepEqual(errors,[]);console.log('PASS no JavaScript runtime exceptions or mock server errors');

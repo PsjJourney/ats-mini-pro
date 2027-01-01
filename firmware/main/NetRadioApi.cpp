@@ -15,8 +15,6 @@
 #define NR_PREFS_NS       "radionet"
 #define NR_URL_MAX        256
 #define NR_CUSTOM_LIMIT   32
-#define NR_GROUP_LIMIT    8
-#define NR_GROUP_BASE     5
 #define NR_CUSTOM_INDEX   100
 #define NR_RECENT_LIMIT   16
 #define NR_EXIT_TIMEOUT   5000
@@ -41,16 +39,10 @@ struct NrCustom {
   char url[256];
 };
 
-struct NrGroup {
-  uint8_t id;
-  char name[48];
-};
-
 static bool loaded = false, catalogError = false;
 static uint32_t revision = 1;
 static std::vector<NrEntry> entries;
 static std::vector<NrCustom> customs;
-static std::vector<NrGroup> groups;
 static std::vector<uint32_t> favorites;
 static std::vector<uint32_t> deletedBuiltins;
 static std::vector<uint32_t> recentIds;
@@ -144,9 +136,6 @@ bool savePrefs()
   if(customs.empty()) prefs.remove("Custom");
   else ok &= prefs.putBytes("Custom", customs.data(), customs.size() * sizeof(NrCustom)) ==
              (int)(customs.size() * sizeof(NrCustom));
-  if(groups.empty()) prefs.remove("Groups");
-  else ok &= prefs.putBytes("Groups", groups.data(), groups.size() * sizeof(NrGroup)) ==
-             (int)(groups.size() * sizeof(NrGroup));
   prefs.end();
   catalogError = !ok;
   return ok;
@@ -187,13 +176,7 @@ void load()
       c.url[sizeof(c.url) - 1] = '\0';
     }
   }
-  const size_t groupBytes = prefs.isKey("Groups") ? prefs.getBytesLength("Groups") : 0;
-  if(groupBytes && groupBytes % sizeof(NrGroup) == 0 &&
-     groupBytes <= NR_GROUP_LIMIT * sizeof(NrGroup)) {
-    groups.resize(groupBytes / sizeof(NrGroup));
-    prefs.getBytes("Groups", groups.data(), groupBytes);
-    for(NrGroup &g : groups) g.name[sizeof(g.name) - 1] = '\0';
-  }
+  prefs.remove("Groups"); // drop legacy custom categories
   revision = prefs.getUInt("Rev", 1);
   selected = prefs.getUInt("Selected", 0);
   prefs.end();
@@ -277,34 +260,15 @@ bool validName(const String &name, int maxBytes)
 
 String categoriesJSON()
 {
-  static const char *special[] = {"最近", "全部", "收藏"};
-  static const int specialIds[] = {-3, -2, -1};
+  // Kept for v2 API compatibility; only flat filters remain (no categories).
+  static const char *names[] = {"全部", "收藏", "最近"};
+  static const int ids[] = {-2, -1, -3};
   String json = "[";
-  int emitted = 0;
   for(int i = 0; i < 3; ++i) {
-    if(emitted++) json += ",";
-    int count = entries.size();
-    if(specialIds[i] == -3) count = std::min(recentIds.size(), entries.size());
-    else if(specialIds[i] == -1) {
-      count = 0;
-      for(const NrEntry &e : entries) if(contains(favorites, hashUrl(e.url))) ++count;
-    }
-    json += "{\"index\":" + String(specialIds[i]) + ",\"name\":\"" + special[i] +
-            "\",\"count\":" + String(count) + ",\"custom\":false}";
-  }
-  for(int g = 0; g < RADIO_GROUP_COUNT; ++g) {
-    if(emitted++) json += ",";
-    int count = 0;
-    for(const NrEntry &e : entries) if(e.builtin && e.group == g) ++count;
-    json += "{\"index\":" + String(g) + ",\"name\":\"" + escapeJson(radioCategoryName(g)) +
-            "\",\"count\":" + String(count) + ",\"custom\":false}";
-  }
-  for(const NrGroup &g : groups) {
-    if(emitted++) json += ",";
-    int count = 0;
-    for(const NrEntry &e : entries) if(!e.builtin && e.group == g.id) ++count;
-    json += "{\"index\":" + String(g.id) + ",\"name\":\"" + escapeJson(g.name) +
-            "\",\"count\":" + String(count) + ",\"custom\":true}";
+    if(i) json += ",";
+    const int n = nrCategoryStationCount(i);
+    json += "{\"index\":" + String(ids[i]) + ",\"name\":\"" + names[i] +
+            "\",\"count\":" + String(n) + ",\"custom\":false}";
   }
   json += "]";
   return json;
@@ -317,10 +281,9 @@ String listJSON(int category)
   for(const NrEntry &e : entries) {
     const uint32_t id = hashUrl(e.url);
     bool match = false;
-    if(category == -2) match = true;
-    else if(category == -1) match = contains(favorites, id);
+    if(category == -1) match = contains(favorites, id);
     else if(category == -3) match = contains(recentIds, id);
-    else match = e.group == category;
+    else match = true; // -2 (all) and legacy category ids all show the flat list
     if(!match) continue;
     if(emitted++) json += ",";
     json += "{\"index\":" + String(e.index) +
@@ -371,9 +334,9 @@ String statusJSON()
   json += "\"catalogError\":\"" + String(catalogError ? "storage_error" : "") + "\",";
   json += "\"customCount\":" + String(customs.size()) + ",";
   json += "\"customLimit\":" + String(NR_CUSTOM_LIMIT) + ",";
-  json += "\"categoryEditable\":true,";
-  json += "\"customCategoryCount\":" + String(groups.size()) + ",";
-  json += "\"customCategoryLimit\":" + String(NR_GROUP_LIMIT);
+  json += "\"categoryEditable\":false,";
+  json += "\"customCategoryCount\":0,";
+  json += "\"customCategoryLimit\":0";
   json += "}";
   return json;
 }
@@ -400,8 +363,6 @@ bool handleAdd(AsyncWebServerRequest *request)
 {
   const String name = param(request, "name");
   const String url = param(request, "url");
-  const String groupParam = param(request, "group");
-  const String groupName = param(request, "groupName");
   if(!validName(name, 96) || !validUrl(url))
     return (sendError(request, 400, "名称或直播地址无效"), false);
   if(findEntry(url.c_str()) >= 0)
@@ -409,35 +370,15 @@ bool handleAdd(AsyncWebServerRequest *request)
   if((int)customs.size() >= NR_CUSTOM_LIMIT)
     return (sendError(request, 409, "自定义电台已达上限"), false);
 
-  int group = groupParam.toInt();
-  if(groupParam == "new") {
-    if(!validName(groupName, 48) || (int)groups.size() >= NR_GROUP_LIMIT)
-      return (sendError(request, 400, "分类名称无效或分类已满"), false);
-    for(const NrGroup &g : groups)
-      if(groupName == g.name) return (sendError(request, 409, "分类已存在"), false);
-    if(groupName == "全部" || groupName == "收藏" || groupName == "最近")
-      return (sendError(request, 400, "分类名称与系统分类冲突"), false);
-    int id = NR_GROUP_BASE;
-    while(std::any_of(groups.begin(), groups.end(), [id](const NrGroup &g) { return g.id == id; })) ++id;
-    groups.push_back({(uint8_t)id, {}});
-    strlcpy(groups.back().name, groupName.c_str(), sizeof(groups.back().name));
-    group = id;
-  } else {
-    bool found = group == RADIO_GROUP_CNR;
-    for(const NrGroup &g : groups) if((int)g.id == group) found = true;
-    if(!found) return (sendError(request, 400, "分类已变化，请刷新后重试"), false);
-  }
-
   NrCustom rec = {};
   rec.id = hashUrl(url.c_str());
-  rec.group = (uint8_t)group;
+  rec.group = RADIO_GROUP_CNR; // flat catalogue; legacy group/groupName params ignored
   strlcpy(rec.name, name.c_str(), sizeof(rec.name));
   strlcpy(rec.url, url.c_str(), sizeof(rec.url));
   customs.push_back(rec);
   ++revision;
   if(!savePrefs()) {
     customs.pop_back();
-    if(groupParam == "new") groups.pop_back();
     --revision;
     return (sendError(request, 503, "保存电台失败"), false);
   }
@@ -464,10 +405,6 @@ bool handleRemove(AsyncWebServerRequest *request)
   else {
     for(int i = 0; i < (int)customs.size(); ++i)
       if(NR_CUSTOM_INDEX + i == entry.index) { customs.erase(customs.begin() + i); break; }
-    groups.erase(std::remove_if(groups.begin(), groups.end(), [&customs](const NrGroup &g) {
-      return std::none_of(customs.begin(), customs.end(),
-                          [&g](const NrCustom &c) { return c.group == g.id; });
-    }), groups.end());
   }
   favorites.erase(std::remove(favorites.begin(), favorites.end(), id), favorites.end());
   recentIds.erase(std::remove(recentIds.begin(), recentIds.end(), id), recentIds.end());
@@ -554,28 +491,63 @@ int nrCurrentStationIndex() { load(); return currentStation; }
 int nrCategoryCount()
 {
   load();
-  // Device menu uses RADIO_GROUP_COUNT slots (-1 favourites, 0 built-in groups);
-  // Web categoriesJSON() additionally exposes custom groups.
-  return RADIO_GROUP_COUNT;
+  return 3; // flat filters: all, favourites, recent
 }
 
 int nrCategoryId(int position)
 {
   load();
-  if(position < RADIO_GROUP_COUNT) return position;
-  const int i = position - RADIO_GROUP_COUNT;
-  return (i >= 0 && i < (int)groups.size()) ? groups[i].id : -1;
+  if(position == 0) return -2;
+  if(position == 1) return -1;
+  if(position == 2) return -3;
+  return -1;
 }
 
 const char *nrCategoryName(int id)
 {
   load();
-  if(id == -1) return "收藏";
-  // Built-in names live here; Radio.cpp delegates to us, so do not call back.
-  if(id == RADIO_GROUP_CNR) return "央广";
-  if(id >= 0 && id < RADIO_GROUP_COUNT) return "";
-  for(const NrGroup &g : groups) if((int)g.id == id) return g.name;
+  if(id == 0 || id == -2) return "全部";
+  if(id == 1 || id == -1) return "收藏";
+  if(id == 2 || id == -3) return "最近";
   return "";
+}
+
+int nrCategoryStationCount(int filterOrPosition)
+{
+  load();
+  if(filterOrPosition == -1 || filterOrPosition == 1) {
+    int count = 0;
+    for(const NrEntry &e : entries) if(contains(favorites, hashUrl(e.url))) ++count;
+    return count;
+  }
+  if(filterOrPosition == -3 || filterOrPosition == 2) {
+    int count = 0;
+    for(const uint32_t id : recentIds)
+      if(std::any_of(entries.begin(), entries.end(),
+                     [id](const NrEntry &e) { return hashUrl(e.url) == id; })) ++count;
+    return count;
+  }
+  return (int)entries.size(); // all (-2 / 0 / legacy ids)
+}
+
+int nrCategoryStationAt(int filterOrPosition, int position)
+{
+  load();
+  if(position < 0 || position >= nrCategoryStationCount(filterOrPosition)) return -1;
+  if(filterOrPosition == -2 || filterOrPosition == 0 ||
+     (filterOrPosition != -1 && filterOrPosition != 1 &&
+      filterOrPosition != -3 && filterOrPosition != 2))
+    return entries[position].index;
+  if(filterOrPosition == -1 || filterOrPosition == 1) {
+    for(const NrEntry &e : entries)
+      if(contains(favorites, hashUrl(e.url)) && position-- == 0) return e.index;
+  } else {
+    for(const uint32_t id : recentIds) {
+      for(const NrEntry &e : entries)
+        if(hashUrl(e.url) == id && position-- == 0) return e.index;
+    }
+  }
+  return -1;
 }
 
 int nrCatalogRevision() { load(); return (int)revision; }

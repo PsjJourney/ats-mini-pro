@@ -330,8 +330,8 @@ const char *radioStationName(int index) { return nrStationName(index); }
 
 const char *radioStationCategoryName(int index)
 {
-  const char *name = nrCategoryName(nrStationGroup(index));
-  return name && *name ? name : "网络电台";
+  (void)index;
+  return "网络电台"; // flat catalogue; no station categories
 }
 
 const char *radioStationUrl(int index) { return nrStationUrl(index); }
@@ -367,30 +367,28 @@ void radioToggleFavorite(int index)
 
 int radioCategoryCount() { return nrCategoryCount(); }
 
+// Device list rows pass -1, 0, 1 (netRadioSelectedCategory); map them to the
+// flat filter ids used by NetRadioApi (-2 all, -1 favourites, -3 recent).
+// Legacy category ids also fall back to the flat "all" list.
+static int radioCategoryFilter(int category)
+{
+  if(category == 0) return -1;
+  if(category == 1 || category == -3) return -3;
+  return -2;
+}
+
 const char *radioCategoryName(int category)
 {
-  if(category == -1) return "收藏";
-  const char *name = nrCategoryName(category);
+  const char *name = nrCategoryName(radioCategoryFilter(category));
   return name && *name ? name : "";
 }
 
 int radioCategoryStationCount(int category)
 {
-  int count = 0;
-  for(int i = 0; i < nrStationCount(); ++i) {
-    if(category == -1) { if(nrStationFavorite(i)) ++count; }
-    else if(nrStationBuiltin(i) && nrStationGroup(i) == category) ++count;
-  }
-  return count;
+  return nrCategoryStationCount(radioCategoryFilter(category));
 }
 
 int radioCategoryStationAt(int category, int position)
 {
-  if(position < 0 || position >= radioCategoryStationCount(category)) return -1;
-  for(int i = 0; i < nrStationCount(); ++i) {
-    const bool match = category == -1 ? nrStationFavorite(i)
-                      : (nrStationBuiltin(i) && nrStationGroup(i) == category);
-    if(match && position-- == 0) return i;
-  }
-  return -1;
+  return nrCategoryStationAt(radioCategoryFilter(category), position);
 }

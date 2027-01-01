@@ -121,10 +121,16 @@ bool sleepOn(int state = 2) {
 void clickMenu(int,bool) {} void clickSettings(int,bool) {} void clickMemory(int,bool) {}
 void clickWiFiMode(int,bool) {} void clickVolume(bool) {} void clickSquelch(bool) {}
 void clickSeek(bool) {} void clickScan(bool) {} bool clickFreq(bool) { return true; }
-int radioCategoryCount() { return 6; }
+int radioCategoryCount() { return 3; }
+static int radioCategoryFilter(int category) {
+  // Mirrors Radio.cpp: device rows pass -1, 0, 1 -> all, favourites, recent.
+  if(category == 0) return -1;
+  if(category == 1 || category == -3) return -3;
+  return -2;
+}
 const char *radioCategoryName(int category) {
-  static const char *names[] = {"Favorites", "Category0", "Category1", "Category2", "Category3", "Category4"};
-  return category >= -1 && category < 5 ? names[category + 1] : "INVALID";
+  const int filter = radioCategoryFilter(category);
+  return filter == -1 ? "收藏" : filter == -3 ? "最近" : "全部";
 }
 const char *radioStationName(int index) {
   static char name[32];
@@ -135,10 +141,18 @@ bool radioStationFavorite(int index) { return std::find(favorites.begin(), favor
 #define LV_SYMBOL_PLAY ">"
 #define LV_SYMBOL_LEFT "<"
 #define LV_SYMBOL_POWER "!"
-int radioCategoryStationCount(int category) { return category == -1 ? favorites.size() : 3; }
+int radioCategoryStationCount(int category) {
+  const int filter = radioCategoryFilter(category);
+  if(filter == -1) return (int)favorites.size();
+  if(filter == -3) return 1;
+  return 3;
+}
 int radioCategoryStationAt(int category, int position) {
   if(position < 0 || position >= radioCategoryStationCount(category)) return -1;
-  return category == -1 ? favorites[position] : category * 3 + position;
+  const int filter = radioCategoryFilter(category);
+  if(filter == -1) return favorites[position];
+  if(filter == -3) return 0;
+  return position;
 }
 int radioCurrentStationIndex() { return currentStation; }
 int radioSelectedStation() { return selectedStation; }
@@ -266,29 +280,31 @@ int main() {
 
   currentCmd = CMD_RADIO;
   netRadioShowList(true);
-  check(categoryDisplayCursor() == 1, "favorites is highlighted below Back on category entry");
-  check(renderRadioRow(true, 0) == "< 返回播放页" && renderRadioRow(false, 0) == "< 返回分类",
+  check(categoryDisplayCursor() == 1, "all filter is highlighted below Back on filter entry");
+  check(renderRadioRow(true, 0) == "< 返回播放页" && renderRadioRow(false, 0) == "< 返回筛选",
         "both list views render Back as the first row");
-  check(renderRadioRow(true, 1) == "Favorites  (0)", "first category row after Back displays favorites");
-  for(int category = 0; category < 6; ++category) {
-    check(categoryDisplayCursor() == category + 1, "category highlight follows encoder");
+  check(renderRadioRow(true, 1) == "全部  (3)", "first filter row after Back displays all stations");
+  for(int category = 0; category < 3; ++category) {
+    check(categoryDisplayCursor() == category + 1, "filter highlight follows encoder");
     clickRadio(true);
-    check(netRadioSelectedCategory() == category - 1, "short press opens highlighted category");
-    if(category > 0) {
-      check(renderRadioRow(false, 1) == "  Station" + std::to_string((category - 1) * 3),
-            "first displayed station after Back matches first selectable station");
-      check(renderRadioRow(false, 3) == "  Station" + std::to_string((category - 1) * 3 + 2),
-            "last displayed station retains its original index");
+    check(netRadioSelectedCategory() == category - 1, "short press opens highlighted filter");
+    if(category == 0) {
+      check(renderRadioRow(false, 1) == "  Station0", "all filter lists stations from the start");
+      check(renderRadioRow(false, 3) == "  Station2", "all filter lists every station");
+    } else if(category == 1) {
+      check(radioCategoryStationCount(0) == 0, "favourites filter is empty without favourites");
+    } else {
+      check(renderRadioRow(false, 1) == "  Station0", "recent filter lists the recently played station");
     }
     netRadioCategoryVisible = true;
     doRadioSelection(1);
   }
-  check(categoryDisplayCursor() == 7, "category selection reaches visible Exit row");
-  check(renderRadioRow(true, 7) == "! 退出网络电台", "last category row displays Exit");
+  check(categoryDisplayCursor() == 4, "filter selection reaches visible Exit row");
+  check(renderRadioRow(true, 4) == "! 退出网络电台", "last filter row displays Exit");
   doRadioSelection(1);
   check(categoryDisplayCursor() == 0, "Exit wraps forward to Back");
   doRadioSelection(1);
-  check(categoryDisplayCursor() == 1, "Back wraps forward to favorites");
+  check(categoryDisplayCursor() == 1, "Back wraps forward to the all filter");
 
   // Return from a populated list while stopped and while playing. Neither
   // return step may start/stop a stream, change the station, or alter favourites.
@@ -323,14 +339,15 @@ int main() {
   active = false;
   favorites.clear();
   netRadioShowList(true);
+  doRadioSelection(1); // 收藏 filter
   clickRadio(true);
-  check(netRadioCategoryCursor() == -1, "empty favorites select the only row, Back");
+  check(netRadioCategoryCursor() == -1, "empty favourites select the only row, Back");
   doRadioSelection(10);
-  check(netRadioCategoryCursor() == -1, "rotation in empty favorites stays on Back");
+  check(netRadioCategoryCursor() == -1, "rotation in empty favourites stays on Back");
   clickRadio(true);
-  check(netRadioCategoryMode(), "empty favorites can return without playing");
+  check(netRadioCategoryMode(), "empty favourites can return without playing");
 
-  doRadioSelection(1);
+  doRadioSelection(-1); // 全部 filter with three stations
   clickRadio(true);
   doRadioSelection(-1);
   doRadioSelection(-1);
@@ -339,8 +356,7 @@ int main() {
   check(netRadioCategoryCursor() == -1, "last station wraps forward to Back");
   netRadioShowList(true);
 
-  doRadioSelection(1);
-  clickRadio(true);
+  clickRadio(true); // 全部 filter
   favoriteCalls = 0;
   pressFor(2300);
   check(favoriteCalls == 1 && favorites.size() == 1, "one hold adds one favorite");
@@ -348,6 +364,7 @@ int main() {
   check(favoriteCalls == 2 && favorites.empty(), "next hold removes favorite once");
   favorites = {0, 1};
   netRadioShowList(true);
+  doRadioSelection(1); // 收藏 filter
   clickRadio(true);
   categoryCursor = 1;
   pressFor(2300);
@@ -398,7 +415,6 @@ int main() {
   clickRadio(true);
   check(playCalls == 1 && stopCalls == 0, "home short press retries after failure");
   netRadioShowList(true);
-  doRadioSelection(1);
   clickRadio(true);
   clickRadio(true);
   check(playCalls == 2 && !netRadioListMode(), "selecting failed station retries from list");
@@ -456,7 +472,7 @@ int main() {
     netRadioPageEnter();
     netRadioShowList(true);
     doRadioSelection(radioCategoryCount());
-    check(categoryDisplayCursor() == 7, "Exit can be selected with the encoder");
+    check(categoryDisplayCursor() == 4, "Exit can be selected with the encoder");
     const int oldStop = stopCalls, oldPlay = playCalls;
     ButtonTracker::State tap = {};
     tap.wasClicked = true;
@@ -506,6 +522,7 @@ int main() {
   auto held = feedback.update(true, 0, 500);
   check(held.holdProgress == 0 && !held.wasLongPressed, "continued hold never restarts progress");
   favorites.clear();
+  doRadioSelection(1); // 收藏 filter is empty, so Back is the only row
   clickRadio(true);
   netRadioUpdateHoldProgress(50);
   check(netRadioHoldProgress() == 0, "station Back has no misleading hold progress");

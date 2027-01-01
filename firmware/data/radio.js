@@ -2,7 +2,7 @@
 window.NetRadio = (() => {
     'use strict';
     let host, r = null, connected = false, view = 'analog', lastMode = null, legacyActive = false;
-    let catalog = [], categories = [], recent = [], loadedRevision = null, loading = false, loadEpoch = 0;
+    let catalog = [], recent = [], loadedRevision = null, loading = false, loadEpoch = 0;
     let category = -2, search = '', renderKey = '', transportEpoch = 0, pending = 0, playRequested = false, selectAddedUrl = '';
     let switching = false, switchStarted = 0, expectedExit = 0, switchFailed = false;
     let lastUptime = null, lastError = '', volumeTarget = null, volumeTimer, volumeBusy = false, dragging = false;
@@ -58,12 +58,13 @@ window.NetRadio = (() => {
         const key = JSON.stringify([loadedRevision,category,search,r?.currentStation,r?.playState,r?.muted,r?.mode,r?.stopping,r?.pending,r?.retry,canSend(),pending,managing,canEdit()]);
         if(!force && key === renderKey) return; renderKey = key;
         const focused = document.activeElement?.dataset.key;
-        $('net-categories').replaceChildren(...categories.map(c => button(`${c.name} (${c.count})`, () => {
-            savedScroll[category] = $('network-deck').scrollTop;
-            category = c.index; search = ''; $('net-search').value = ''; renderList(true); remember();
-            $('network-deck').scrollTop = savedScroll[category] || 0;
-        }, {pressed:category === c.index,key:`category-${c.index}`})));
-        let rows = category === -3 ? recent : catalog.filter(s => category === -2 || (category === -1 ? s.favorite : s.group === category));
+        const counts = {'':catalog.length,'-1':catalog.filter(s=>s.favorite).length,'-3':recent.length};
+        for(const b of document.querySelectorAll('#net-filters button[data-filter]')) {
+            const key = b.dataset.filter === '-2' ? '' : b.dataset.filter;
+            b.textContent = `${b.textContent.replace(/ \(\d+\)$/,'')} (${counts[key] ?? 0})`;
+            b.setAttribute('aria-pressed', String(Number(b.dataset.filter) === category));
+        }
+        let rows = category === -3 ? recent : catalog.filter(s => category === -1 ? s.favorite : true);
         const needle = search.toLocaleLowerCase(); rows = rows.filter(s => s.name.toLocaleLowerCase().includes(needle));
         $('net-count').textContent = `${rows.length} 个电台`;
         const list = $('net-list'); list.replaceChildren();
@@ -76,7 +77,7 @@ window.NetRadio = (() => {
             const li = document.createElement('li'); li.className = 'net-row' + (current ? ' current' : '') + (managing ? ' manage' : '');
             const info = document.createElement('div'); info.className = 'net-row-main';
             const name = document.createElement('strong'); name.textContent = station.name;
-            const sub = document.createElement('small'); sub.textContent = (categories.find(c=>c.index===station.group)?.name || '直播电台') + (station.sourceCount > 1 ? ` · ${station.sourceCount} 条线路，失败自动切换` : '') + (current ? ' · ' + stateLabel() : ''); info.append(name,sub);
+            const sub = document.createElement('small'); sub.textContent = (station.sourceCount > 1 ? `${station.sourceCount} 条线路，失败自动切换` : '直播电台') + (current ? ' · ' + stateLabel() : ''); info.append(name,sub);
             if(managing) {
                 const url = document.createElement('small'); url.textContent = station.url; info.append(url);
                 li.append(info, button('删除',()=>confirmDelete(station), {className:'danger',disabled:!canEdit(),label:'删除'+station.name,key:`delete-${station.index}`})); list.append(li); continue;
@@ -90,7 +91,7 @@ window.NetRadio = (() => {
         if(!initialized) return;
         $('net-capability').hidden = !connected || capability();
         const unavailable = !canSend();
-        $('net-add').disabled = !canEdit() || !categories.some(c=>c.index>=0) || r.customCount >= r.customLimit;
+        $('net-add').disabled = !canEdit() || r.customCount >= r.customLimit;
         $('net-manage').disabled = !connected || !capability() || r.catalogEditable !== true || editing;
         $('net-manage').textContent = managing ? '完成管理' : '管理列表';
         $('net-manage').setAttribute('aria-pressed',String(managing));
@@ -100,7 +101,7 @@ window.NetRadio = (() => {
         $('net-delete-confirm').disabled = !canEdit();
         document.querySelectorAll('[data-catalog-close]').forEach(b=>b.disabled=editing);
         $('net-station').textContent = r?.station || (r?.url ? '临时电台' : '选择一个电台');
-        $('net-title').textContent = r?.title || (r?.currentStation >= 0 ? categories.find(c=>c.index===catalog.find(s=>s.index===r.currentStation)?.group)?.name || '直播电台' : r?.url ? '临时播放 · 暂不支持收藏' : '从列表选择电台开始收听');
+        $('net-title').textContent = r?.title || (r?.currentStation >= 0 ? '直播电台' : r?.url ? '临时播放 · 暂不支持收藏' : '从列表选择电台开始收听');
         $('net-state').textContent = stateLabel();
         $('net-main').textContent = $('net-mini-action').textContent = mainLabel();
         $('net-main').disabled = $('net-mini-action').disabled = unavailable || !!r?.stopping;
@@ -125,17 +126,17 @@ window.NetRadio = (() => {
         if(!connected || !capability() || loading || (!force && loadedRevision === r.catalogRevision)) return;
         const revision = r.catalogRevision, epoch = loadEpoch; loading = true; renderList(true);
         try {
-            const [cs,all,rec] = await Promise.all([
-                host.fetch('/api/radio?action=categories',6000),host.fetch('/api/radio?action=list&category=-2',6000),host.fetch('/api/radio?action=list&category=-3',6000)
+            const [all,rec] = await Promise.all([
+                host.fetch('/api/radio?action=list&category=-2',6000),host.fetch('/api/radio?action=list&category=-3',6000)
             ]);
             if(epoch !== loadEpoch) return;
-            if(!Array.isArray(cs)||!Array.isArray(all)||!Array.isArray(rec)) throw new Error('电台数据格式不匹配');
-            categories = cs; catalog = all; recent = rec; loadedRevision = revision;
+            if(!Array.isArray(all)||!Array.isArray(rec)) throw new Error('电台数据格式不匹配');
+            catalog = all; recent = rec; loadedRevision = revision;
             if(selectAddedUrl) {
                 const added=catalog.find(s=>s.url===selectAddedUrl);
-                if(added) {category=added.group;selectAddedUrl='';remember();}
+                if(added) {category=-2;selectAddedUrl='';remember();}
             }
-            if(!categories.some(c=>c.index===category)) category=-2;
+            if(category!==-2 && category!==-1 && category!==-3) category=-2;
             $('net-list-error').hidden = $('net-reload').hidden = true;
         } catch(error) {
             if(epoch !== loadEpoch) return;
@@ -177,33 +178,19 @@ window.NetRadio = (() => {
     function openAdd() {
         if(!canEdit()) return;
         $('net-add-form').reset(); $('net-add-error').hidden=true;
-        $('net-add-group').replaceChildren(...categories.filter(c=>c.index>=0).map(c=>new Option(c.name,c.index)));
-        if(r?.categoryEditable === true) $('net-add-group').add(new Option('＋新建分类','new'));
-        if(category>=0) $('net-add-group').value=category;
-        updateAddGroup();
         $('net-add-dialog').showModal();
-    }
-    function updateAddGroup() {
-        const creating=$('net-add-group').value==='new';
-        $('net-add-group-fields').hidden=!creating;
-        $('net-add-group-name').disabled=!creating;
-        $('net-add-group-name').required=creating;
     }
     async function addStation(event) {
         event.preventDefault(); if(!canEdit()) return;
-        const name=$('net-add-name').value.trim(), url=$('net-add-url').value.trim(), group=$('net-add-group').value;
-        const creating=group==='new', selected=categories.find(c=>c.index===Number(group));
-        const groupName=creating ? $('net-add-group-name').value.trim() : selected?.custom ? selected.name : '';
-        const invalidGroup=creating && (!groupName || new TextEncoder().encode(groupName).length>=48 || /[\x00-\x1f\x7f]/.test(groupName) || categories.some(c=>c.index<0&&c.name===groupName));
-        const fullGroup=creating && !categories.some(c=>c.index>=0&&c.name===groupName) && r.customCategoryCount>=r.customCategoryLimit;
-        const error=!name || new TextEncoder().encode(name).length>=96 || /[\x00-\x1f\x7f]/.test(name) ? '名称不能为空，且需少于 96 字节（约 31 个汉字）。' : invalidGroup ? '请输入 1–47 字节的分类名称，不能使用全部电台、我的收藏或最近收听。' : fullGroup ? '自定义分类已达上限，请选择已有分类。' : !creating&&!selected ? '分类已变化，请重新打开新增窗口。' : !validUrl(url) ? '请输入有效且短于 256 字节的 http(s) 播放地址。' : catalog.some(s=>s.url===url) ? '这个地址已在列表中，无需重复添加。' : '';
+        const name=$('net-add-name').value.trim(), url=$('net-add-url').value.trim();
+        const error=!name || new TextEncoder().encode(name).length>=96 || /[\x00-\x1f\x7f]/.test(name) ? '名称不能为空，且需少于 96 字节（约 31 个汉字）。' : !validUrl(url) ? '请输入有效且短于 256 字节的 http(s) 播放地址。' : catalog.some(s=>s.url===url) ? '这个地址已在列表中，无需重复添加。' : '';
         $('net-add-error').textContent=error; $('net-add-error').hidden=!error; if(error)return;
         editing=true;render();
         try {
-            if(await command('add',{name,url,group,...(groupName?{groupName}:{})},'新增电台')) {
+            if(await command('add',{name,url},'新增电台')) {
                 $('net-add-dialog').close(); search='';$('net-search').value='';selectAddedUrl=url;
+                category=-2;
                 await loadCatalog(true);
-                category=catalog.find(s=>s.url===url)?.group ?? (creating?-2:Number(group));
                 remember();renderList(true);host.toast('电台已保存到设备','success');
             } else { $('net-add-error').textContent='保存未确认，输入已保留。请检查提示并刷新列表后重试。';$('net-add-error').hidden=false;loadedRevision=null; }
         } finally {editing=false;render();}
@@ -267,11 +254,15 @@ window.NetRadio = (() => {
         if(!r.pending && !pending) playRequested=false;
         if(r.exiting&&!switching){switching=true;switchFailed=false;switchStarted=Date.now();expectedExit=r.requested;selectView('analog');}
         checkSwitch();
-        if(lastMode!==r.mode){
-            if(r.mode==='network'&&!switching)selectView('network');
-            else if(lastMode==='network'&&!r.exiting)selectView('analog');
-            lastMode=r.mode;
+        // Follow the device mode whenever it is authoritative. An earlier poll can
+        // observe mode=network while an exit is still in flight; once the switch
+        // lock clears, the view must still catch up even if lastMode already matched.
+        if(r.mode==='network'&&!switching&&!r.exiting) {
+            if(view!=='network')selectView('network');
+        } else if(lastMode!==r.mode&&lastMode==='network'&&!r.exiting&&view!=='analog') {
+            selectView('analog');
         }
+        lastMode=r.mode;
         if(r.commandError&&lastError!==`${r.completed}:${r.commandError}`){host.toast(errors[r.commandError]||r.commandError,'error');lastError=`${r.completed}:${r.commandError}`;}
         render(); if(view==='network')loadCatalog();
     }
@@ -289,10 +280,10 @@ window.NetRadio = (() => {
         $('net-volume').addEventListener('change',()=>{dragging=false;flushVolume();});$('net-volume').addEventListener('pointercancel',()=>{dragging=false;flushVolume();});
         $('net-volume-down').addEventListener('click',()=>changeVolume(value()-1));$('net-volume-up').addEventListener('click',()=>changeVolume(value()+1));
         $('net-search').addEventListener('input',e=>{search=e.target.value;renderList(true);remember();});$('net-reload').addEventListener('click',()=>loadCatalog(true));
+        $('net-filters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;category=Number(b.dataset.filter);search='';$('net-search').value='';$('network-deck').scrollTop=0;renderList(true);remember();});
         $('network-deck').addEventListener('scroll',()=>{savedScroll[category]=$('network-deck').scrollTop;remember();},{passive:true});
         $('net-back').addEventListener('click',()=>{managing=false;render();backToPlayer();});$('net-mini-title').addEventListener('click',backToPlayer);
         $('net-add').addEventListener('click',openAdd);$('net-add-form').addEventListener('submit',addStation);
-        $('net-add-group').addEventListener('change',()=>{updateAddGroup();if($('net-add-group').value==='new')$('net-add-group-name').focus();});
         $('net-manage').addEventListener('click',()=>{managing=!managing;render();});$('net-delete-confirm').addEventListener('click',removeStation);
         document.querySelectorAll('[data-catalog-close]').forEach(b=>b.addEventListener('click',()=>{if(!editing){b.closest('dialog').close();$('net-manage').focus();}}));
         for(const id of ['net-add-dialog','net-delete-dialog']) $(id).addEventListener('cancel',e=>{if(editing)e.preventDefault();});

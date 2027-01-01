@@ -53,17 +53,23 @@ bool netRadioCategoryMode() { return categoryMode; }
 int netRadioSelectedCategory() { return category; }
 int netRadioCategoryCursor() { return cursor; }
 int netRadioCategorySelection() { return cursor < 0 ? -1 : 0; }
-int radioCategoryCount() { return 2; }
+int radioCategoryCount() { return 3; }
 int radioStationCount() { return 1; }
-int radioCategoryStationCount(int c) { return c == -1 ? int(favorite) : 1; }
+// Device rows pass -1, 0, 1 -> all, favourites, recent.
+int radioCategoryStationCount(int c) {
+  if(c == 0) return favorite ? 1 : 0;
+  return 1;
+}
 int radioCategoryStationAt(int, int) { return 0; }
-const char *radioCategoryName(int c) { return c == -1 ? "收藏" : "央广"; }
+const char *radioCategoryName(int c) {
+  return c == 0 ? "收藏" : c == 1 ? "最近" : "全部";
+}
 const char *radioStationName(int) { return "中国之声"; }
 bool radioActive() { return active; }
 enum RadioPlayState { RADIO_STOPPED, RADIO_CONNECTING, RADIO_PLAYING, RADIO_ERROR };
 bool radioMuted() { return muted; }
 bool radioStationFavorite(int) { return favorite; }
-const char *radioStationCategoryName(int) { return "央广"; }
+const char *radioStreamTitle() { return ""; }
 static unsigned char pixels[320 * 170 * 3], draw[320 * 170 * 3];
 static void flush(lv_display_t *d, const lv_area_t *area, uint8_t *data) {
   for(int y = area->y1; y <= area->y2; ++y)
@@ -169,13 +175,13 @@ int main() {
   ListCase lists[] = {
     {"categories", true, -1, 0, false, false, "旋转 选择  短按 打开  长按 退出"},
     {"category-back", true, -2, 0, false, false, "短按 返回播放页  长按 退出"},
-    {"category-exit", true, 1, 0, false, false, "短按 退出网络电台"},
-    {"station-back", false, 0, -1, false, false, "旋转 选择  短按 返回分类"},
-    {"empty-favorites", false, -1, -1, false, false, "旋转 选择  短按 返回分类"},
-    {"station", false, 0, 0, false, false, "旋转 选择  短按 播放  长按 收藏"},
-    {"station-playing", false, 0, 0, false, true, "短按 返回播放页  长按 收藏"},
-    {"favorite-playing", false, -1, 0, true, true, "短按 返回播放页  长按 取消收藏"},
-    {"favorite-stopped", false, -1, 0, true, false, "短按 播放  长按 取消收藏"},
+    {"category-exit", true, 2, 0, false, false, "短按 退出网络电台"},
+    {"station-back", false, -1, -1, false, false, "旋转 选择  短按 返回筛选"},
+    {"empty-favorites", false, 0, -1, false, false, "旋转 选择  短按 返回筛选"},
+    {"station", false, -1, 0, false, false, "旋转 选择  短按 播放  长按 收藏"},
+    {"station-playing", false, -1, 0, false, true, "短按 返回播放页  长按 收藏"},
+    {"favorite-playing", false, 0, 0, true, true, "短按 返回播放页  长按 取消收藏"},
+    {"favorite-stopped", false, 0, 0, true, false, "短按 播放  长按 取消收藏"},
   };
   for(auto &test : lists) {
     categoryMode = test.categories; category = test.category; cursor = test.cursor;

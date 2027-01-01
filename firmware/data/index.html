@@ -237,9 +237,13 @@
 
         <section class="panel" aria-label="电台列表">
             <label class="net-search">搜索电台
-                <input type="search" id="net-search" autocomplete="off" placeholder="按名称筛选当前分类">
+                <input type="search" id="net-search" autocomplete="off" placeholder="按名称筛选电台">
             </label>
-            <div class="net-categories" id="net-categories"></div>
+            <div class="net-filters" id="net-filters" role="group" aria-label="筛选">
+                <button type="button" class="btn" data-filter="-2" aria-pressed="true">全部</button>
+                <button type="button" class="btn" data-filter="-1" aria-pressed="false">收藏</button>
+                <button type="button" class="btn" data-filter="-3" aria-pressed="false">最近</button>
+            </div>
             <div class="net-heading">
                 <span id="net-count"></span>
                 <button type="button" class="btn" id="net-reload" hidden>重新加载</button>
@@ -287,10 +291,6 @@
             <form id="net-add-form">
                 <label for="net-add-name">名称<input type="text" id="net-add-name" class="field" required autocomplete="off"></label>
                 <label for="net-add-url">直播地址<input type="url" id="net-add-url" class="field" required autocomplete="off" placeholder="https://..."></label>
-                <label for="net-add-group">分类<select id="net-add-group" class="field"></select></label>
-                <div id="net-add-group-fields" hidden>
-                    <label for="net-add-group-name">新分类名称<input type="text" id="net-add-group-name" class="field" autocomplete="off"></label>
-                </div>
                 <p id="net-add-error" hidden></p>
                 <button type="submit" class="btn accent" id="net-add-save">保存电台</button>
             </form>

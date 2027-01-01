@@ -355,7 +355,7 @@ static void uiRadioHomeBuild()
   lv_obj_set_style_bg_color(s_radioDivider, g_muted, 0);
   lv_obj_set_style_bg_opa(s_radioDivider, LV_OPA_60, 0);
 
-  const char *hints[] = {"旋转 音量", "短按 播放", "长按 分类"};
+  const char *hints[] = {"旋转 音量", "短按 播放", "长按 筛选"};
   for(int i = 0; i < 3; ++i) {
     s_radioHint[i] = mkLabel(s_radioPage, &lv_font_radio_14, g_muted);
     lv_label_set_long_mode(s_radioHint[i], LV_LABEL_LONG_CLIP);
@@ -382,7 +382,8 @@ static void uiRadioHomeUpdate(int shown, RadioPlayState state, const char *name)
   lv_label_set_text(s_radioStation, name);
   lv_label_set_text(s_radioStatus, stateText);
   lv_obj_set_style_text_color(s_radioStatus, stateColor, 0);
-  lv_label_set_text(s_radioTitle, radioStationCategoryName(shown));
+  const char *meta = radioStreamTitle();
+  lv_label_set_text(s_radioTitle, (meta && *meta) ? meta : "网络电台");
   lv_label_set_text(s_radioFavorite, radioStationFavorite(shown) ? "* 收藏" : "");
   char vol[8];
   const unsigned level = volume > 63 ? 63 : volume;
@@ -419,7 +420,7 @@ static void uiRadioListUpdate(int current)
   const int count = entries + (categories ? 2 : 1); // First row returns to the parent screen.
   const int cursor = categories ? netRadioSelectedCategory() + 2 : netRadioCategoryCursor() + 1;
   char listTitle[64];
-  if(categories) snprintf(listTitle, sizeof(listTitle), "分类  %d", radioStationCount());
+  if(categories) snprintf(listTitle, sizeof(listTitle), "筛选  %d", radioStationCount());
   else snprintf(listTitle, sizeof(listTitle), "%s  %d", radioCategoryName(netRadioSelectedCategory()), entries);
   lv_label_set_text(s_radioListTitle, listTitle);
   const int rows = UI_MENU_ROWS;
@@ -435,7 +436,7 @@ static void uiRadioListUpdate(int current)
     const int position = start + i;
     char row[112];
     if(position == 0) {
-      snprintf(row, sizeof(row), LV_SYMBOL_LEFT " %s", categories ? "返回播放页" : "返回分类");
+      snprintf(row, sizeof(row), LV_SYMBOL_LEFT " %s", categories ? "返回播放页" : "返回筛选");
     } else if(categories && position == radioCategoryCount() + 1) {
       snprintf(row, sizeof(row), LV_SYMBOL_POWER " 退出网络电台");
     } else if(categories) {
@@ -457,7 +458,7 @@ static void uiRadioListUpdate(int current)
     hint = cursor == 0 ? "短按 返回播放页  长按 退出" :
       (cursor == count - 1 ? "短按 退出网络电台" : "旋转 选择  短按 打开  长按 退出");
   } else if(cursor == 0) {
-    hint = "旋转 选择  短按 返回分类";
+    hint = "旋转 选择  短按 返回筛选";
   } else {
     const int selected = netRadioCategorySelection();
     const bool playing = selected == current && radioActive();
