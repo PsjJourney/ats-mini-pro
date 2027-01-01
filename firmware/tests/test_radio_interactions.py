@@ -600,6 +600,7 @@ static NrAction pendingAction = NR_STOP;
 static uint8_t savedAnalogVolume = 0;
 static bool savedAnalogMuted = false, analogSaved = false;
 static uint32_t lastPlayingId = 0;
+static bool pageExitRequested = false;
 uint8_t volume = 20;
 bool mutedFlag = false, radioActiveFlag = false, stopSent = false;
 RadioPlayState playState = RADIO_STOPPED;
@@ -634,6 +635,7 @@ void v2Reset() {
   requested = 0; completed = 0; actionStart = now_ms; commandError = "";
   pendingAction = NR_STOP; analogSaved = false; savedAnalogMuted = false;
   radioActiveFlag = false; playState = RADIO_STOPPED; stopSent = false; stopCalls = 0;
+  pageExitRequested = false;
 }
 int main() {
   int failures = 0, checks = 0;
@@ -648,6 +650,8 @@ int main() {
   v2Check(!pending && !stopping && !exiting && !networkMode, "exit completes after stream error");
   v2Check(completed == requested && commandError == "", "exit after stream error clears stale error");
   v2Check(!analogSaved && !mutedFlag, "exit restores analog volume and mute");
+  v2Check(netRadioTakePageExit(), "exit requests the device page to return to analog radio");
+  v2Check(!netRadioTakePageExit(), "page exit request is consumed once");
 
   // Stop must acknowledge a failed stream while keeping network mode.
   v2Reset();
@@ -657,6 +661,7 @@ int main() {
   now_ms += NR_CMD_ACK_MS; netRadioV2Tick();
   v2Check(!pending && !stopping && networkMode, "stop after stream error keeps network mode");
   v2Check(completed == requested && commandError == "", "stop acknowledgement advances completed");
+  v2Check(!netRadioTakePageExit(), "stop keeps the device on the network radio page");
 
   // A stop that never arrives must not latch pending/exiting forever.
   v2Reset();
@@ -668,6 +673,7 @@ int main() {
   now_ms += NR_EXIT_TIMEOUT + 1; netRadioV2Tick();
   v2Check(!pending && !stopping && !exiting, "exit timeout unblocks controls");
   v2Check(commandError == "stop_timeout" && completed == requested, "exit timeout reports error and completes");
+  v2Check(!netRadioTakePageExit(), "exit timeout with active audio stays on the network page");
   v2Check(stopSent && stopCalls == 1, "exit timeout re-queues stop");
 
   v2Reset();
@@ -688,6 +694,7 @@ int main() {
           "retry exit clears latched state");
   v2Check(requested == 13 && completed == 13, "retry exit keeps counters monotonic");
   v2Check(stopCalls == 0, "retry exit does not queue another stop when already stopped");
+  v2Check(netRadioTakePageExit(), "retry exit also requests the device page to return");
 
   // Custom stations use indices 100+; lookup and selection must use the stable
   // station index rather than the vector position.
@@ -722,6 +729,7 @@ def v2_source():
         block(api, "void setPending("),
         block(api, "int findEntry("),
         block(api, "void nrSelectStation("),
+        block(api, "bool netRadioTakePageExit("),
         block(api, "int nrStationIndexAt("),
         block(api, "void netRadioV2Tick()"),
         "bool v2HandleStopExit(AsyncWebServerRequest *request, const String &action) {\n"

@@ -971,6 +971,14 @@ void loop()
   radioTick();
   netRadioV2Tick();
 
+  // A Web exit switches the device to analog radio; return the device screen to
+  // the normal receiver page as well instead of leaving it on the Net Radio view.
+  if(netRadioTakePageExit() && currentCmd == CMD_RADIO) {
+    netRadioPageLeave();
+    currentCmd = CMD_NONE;
+    needRedraw = true;
+  }
+
   // Push network-radio changes (audio start, metadata, volume/mute, list page)
   // to the device screen immediately instead of waiting for the 5 s background
   // refresh, which otherwise makes "播放中" appear seconds after audio starts.

@@ -40,6 +40,7 @@ struct NrCustom {
 };
 
 static bool loaded = false, catalogError = false;
+static bool pageExitRequested = false; // main loop returns the device UI to analog radio
 static uint32_t revision = 1;
 static std::vector<NrEntry> entries;
 static std::vector<NrCustom> customs;
@@ -576,6 +577,14 @@ void netRadioV2NotifyAnalog()
   exiting = false;
   commandError = "";
   analogSaved = false;
+  pageExitRequested = false; // device UI is already leaving the page itself
+}
+
+bool netRadioTakePageExit()
+{
+  const bool requested = pageExitRequested;
+  pageExitRequested = false;
+  return requested;
 }
 
 void netRadioV2Tick()
@@ -618,6 +627,7 @@ void netRadioV2Tick()
       if(pendingAction == NR_EXIT) {
         restoreAnalog();
         networkMode = false;
+        pageExitRequested = true;
       }
       pending = false;
       stopping = false;
@@ -628,7 +638,11 @@ void netRadioV2Tick()
       // Never leave pending/exiting latched: the Web view would block all
       // controls permanently, making "retry switch" impossible.
       if(active) radioStopRequest();
-      else if(pendingAction == NR_EXIT) { restoreAnalog(); networkMode = false; }
+      else if(pendingAction == NR_EXIT) {
+        restoreAnalog();
+        networkMode = false;
+        pageExitRequested = true;
+      }
       pending = false;
       stopping = false;
       exiting = false;
@@ -738,7 +752,7 @@ bool netRadioV2Handle(AsyncWebServerRequest *request, const String &action)
     const bool stopped = !radioActive() && (ps == RADIO_STOPPED || ps == RADIO_ERROR);
     if(stopped && (action == "exit" || networkMode)) {
       // Also recovers a pending/exiting state left by an earlier failed stop.
-      if(action == "exit") { restoreAnalog(); networkMode = false; }
+      if(action == "exit") { restoreAnalog(); networkMode = false; pageExitRequested = true; }
       pending = false; stopping = false; exiting = false; commandError = "";
       ++requested; completed = requested;
       sendStatus(request, 200);
