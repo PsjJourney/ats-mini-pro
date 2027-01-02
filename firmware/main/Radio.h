@@ -28,9 +28,11 @@ const char *radioLastUrl();
 
 // Built-in station catalogue and favourites (persisted in the settings partition).
 int radioStationCount();
+int radioStationIndexAt(int position);
 const char *radioStationName(int index);
 const char *radioStationCategoryName(int index);
 const char *radioStationUrl(int index);
+int radioStationGroup(int index);
 bool radioStationFavorite(int index);
 int radioSelectedStation();
 int radioCurrentStationIndex();

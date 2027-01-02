@@ -338,6 +338,8 @@ const char *radioLastUrl() { return lastUrl; }
 // favourites, recents, custom stations and revisions.
 int radioStationCount() { return nrStationCount(); }
 
+int radioStationIndexAt(int position) { return nrStationIndexAt(position); }
+
 const char *radioStationName(int index) { return nrStationName(index); }
 
 const char *radioStationCategoryName(int index)
@@ -347,6 +349,8 @@ const char *radioStationCategoryName(int index)
 }
 
 const char *radioStationUrl(int index) { return nrStationUrl(index); }
+
+int radioStationGroup(int index) { return nrStationGroup(index); }
 
 bool radioStationFavorite(int index) { return nrStationFavorite(index); }
 

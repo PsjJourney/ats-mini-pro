@@ -1269,17 +1269,22 @@ static void webApiRadio(AsyncWebServerRequest *request)
     String category = webParam(request, "category");
     String json = "[";
     int emitted = 0;
-    for(int i = 0; i < radioStationCount(); i++) {
+    // Walk the unified catalogue by position so custom stations (index 100+)
+    // never index radioCatalog[] out of bounds.
+    const int count = radioStationCount();
+    for(int pos = 0; pos < count; pos++) {
+      const int i = nrStationIndexAt(pos);
+      if(i < 0) continue;
       if(category.length()) {
         const int c = category.toInt();
         if(c < -1 || c >= RADIO_GROUP_COUNT ||
-           (c == -1 ? !radioStationFavorite(i) : radioCatalog[i].group != c)) continue;
+           (c == -1 ? !radioStationFavorite(i) : radioStationGroup(i) != c)) continue;
       }
       if(emitted++) json += ",";
       json += "{\"index\":" + String(i) +
               ",\"name\":\"" + jsonEscape(String(radioStationName(i))) + "\"" +
               ",\"url\":\"" + jsonEscape(String(radioStationUrl(i))) + "\"" +
-              ",\"group\":" + String(radioCatalog[i].group) +
+              ",\"group\":" + String(radioStationGroup(i)) +
               ",\"favorite\":" + (radioStationFavorite(i) ? "true" : "false") +
               ",\"selected\":" + (radioSelectedStation() == i ? "true" : "false") +
               ",\"playing\":" + (radioActive() && radioCurrentStationIndex() == i ? "true" : "false") + "}";

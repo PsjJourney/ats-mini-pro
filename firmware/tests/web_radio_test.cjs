@@ -239,6 +239,14 @@ const server = http.createServer(async(req,res)=>{
     await check("document.querySelector('#net-import-dialog').open&&document.querySelector('#net-import-text').value.includes('导入后故障')",'failed import retains input');
     failCatalog=false;await evaluate("document.querySelector('#net-import-form').dispatchEvent(new Event('submit',{cancelable:true}))");
     await waitFor("!document.querySelector('#net-import-dialog').open&&document.querySelector('#net-list').textContent.includes('导入后故障')");assert.equal(catalog.length,29);console.log('PASS import retries after storage failure');
+    // ---- second bulk import in the same session ----
+    await click('net-import');
+    await waitFor("document.querySelector('#net-import-dialog').open");
+    await evaluate("document.querySelector('#net-import-text').value='第二批台,https://example.invalid/second-batch'");
+    await evaluate("document.querySelector('#net-import-form').dispatchEvent(new Event('submit',{cancelable:true}))");
+    await waitFor("!document.querySelector('#net-import-dialog').open && document.querySelector('#net-list').textContent.includes('第二批台')");
+    assert.equal(catalog.length,30);assert.equal(requests.filter(r=>r.action==='import').length,4);
+    console.log('PASS bulk import can run again after a successful import');
     // ---- bulk delete ----
     await evaluate("if(document.querySelector('#net-manage').getAttribute('aria-pressed')==='false')document.querySelector('#net-manage').click()");
     await waitFor("document.querySelector('#net-manage').getAttribute('aria-pressed')==='true' && document.querySelector('[data-key=select-1]')");
@@ -254,7 +262,7 @@ const server = http.createServer(async(req,res)=>{
     const beforeBulk=playbackRequests();
     await click('net-bulk-delete-confirm');
     await waitFor("!document.querySelector('#net-bulk-delete-dialog').open && document.querySelector('#net-bulk-delete').textContent==='删除所选 (0)' && !document.querySelector('#net-list').textContent.includes('批量台 A')");
-    assert.equal(catalog.length,27);
+    assert.equal(catalog.length,28);
     const bulkReq=requests.filter(r=>r.action==='remove').at(-1);
     assert.ok(bulkReq.items.split('\n').length===2&&!bulkReq.items.includes('批量台'));
     assert.equal(playbackRequests(),beforeBulk);console.log('PASS bulk delete removes selected stations');

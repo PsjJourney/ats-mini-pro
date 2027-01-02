@@ -1,0 +1,119 @@
+================================================================
+热门网络电台清单（内置目录候选）
+整理日期：2027-01-02
+说明：以下地址均在 2027-01-01 实测返回 HTTP 200，且 HLS 分片经 ffprobe
+     识别为 AAC 音频。可直接作为 radioCatalog[] 内置目录候选。
+================================================================
+
+【收听量依据】
+1. 赛立信《2025 广播融媒洞察》
+   - 省级台点击量：北京 8.40 亿 > 广东 7.15 亿 > 上海 6.2 亿
+   - 新闻/交通/音乐三类合计占比超 70%
+   - 省级台 TOP 前三：北京新闻广播、河北新闻广播、上海新闻广播
+   - 交通类前三：北京交通广播、河北交通广播、浙江交通之声
+   - 音乐类前三：河北音乐广播、江苏经典流行音乐 FM97.5、上海 Love Radio FM103.7
+2. 赛立信《2025 年广播收听市场分析》
+   - 新闻类 20.3 亿、交通类 14.3 亿、音乐类 11.9 亿
+   - 广东珠江经济台、广东股市广播、上海第一财经广播、北京文艺广播点击量均超 1 亿
+3. radio-browser.info 中国区 clickcount 排序
+   - 中国之声 649、音乐之声 621、环球资讯 326、经济之声 128、
+     CRI 中文环球 106、经典音乐广播 97、北京音乐广播 74
+
+【关键障碍】
+云听（radio.cn）签名接口当前不可用，所有 GET 请求返回
+{"code":1001,"message":"网关拦截GET参数验签错误"}。
+因此赛立信榜单上的河北新闻、上海交通、浙江之声、广东交通、江苏各台等
+热门地方台，目前没有可用的静态直播地址。
+本清单地方台仅覆盖：北京、河北、上海、广东、浙江、四川、广西、黑龙江。
+
+================================================================
+一、央广 CDN（15 个，双节点 ngcdn001/002 均 200，最稳定）
+格式：https://ngcdn002.cnr.cn/live/<code>/index.m3u8
+================================================================
+
+中国之声         https://ngcdn002.cnr.cn/live/zgzs/index.m3u8
+经济之声         https://ngcdn002.cnr.cn/live/jjzs/index.m3u8
+音乐之声         https://ngcdn002.cnr.cn/live/yyzs/index.m3u8
+文艺之声         https://ngcdn002.cnr.cn/live/wyzs/index.m3u8
+经典音乐广播     https://ngcdn002.cnr.cn/live/dszs/index.m3u8
+中华之声         https://ngcdn002.cnr.cn/live/zhzs/index.m3u8
+神州之声         https://ngcdn002.cnr.cn/live/szzs/index.m3u8
+香港之声         https://ngcdn002.cnr.cn/live/xgzs/index.m3u8
+老年之声         https://ngcdn002.cnr.cn/live/lnzs/index.m3u8
+民族之声         https://ngcdn002.cnr.cn/live/mzzs/index.m3u8
+中国交通广播     https://ngcdn002.cnr.cn/live/gsgljtgb/index.m3u8
+中国乡村之声     https://ngcdn002.cnr.cn/live/xczs/index.m3u8
+藏语广播         https://ngcdn002.cnr.cn/live/zygb/index.m3u8
+维吾尔语广播     https://ngcdn002.cnr.cn/live/wygb/index.m3u8
+哈萨克语广播     https://ngcdn002.cnr.cn/live/hygb/index.m3u8
+
+（备用节点：将 ngcdn002 替换为 ngcdn001，同样可用）
+
+================================================================
+二、卫星拉流（11 个，顶层 URL 稳定，二级列表带动态会话参数）
+格式：https://satellitepull.cnr.cn/live/<code>/playlist.m3u8
+================================================================
+
+北京城市广播     https://satellitepull.cnr.cn/live/wxbjcsfwgl/playlist.m3u8
+河北文艺广播     https://satellitepull.cnr.cn/live/wxhebwygb/playlist.m3u8
+河北交通广播     https://satellitepull.cnr.cn/live/wxhebjtgb/playlist.m3u8
+河北音乐广播     https://satellitepull.cnr.cn/live/wxhebyygb/playlist.m3u8
+广东新闻广播     https://satellitepull.cnr.cn/live/wxgdxwgb/playlist.m3u8
+广东音乐之声     https://satellitepull.cnr.cn/live/wxgdyyzs/playlist.m3u8
+上海新闻广播     https://satellitepull.cnr.cn/live/wx32shrmgb/playlist.m3u8
+上海东方广播     https://satellitepull.cnr.cn/live/wx32dfgbdt/playlist.m3u8
+广西交通广播     https://satellitepull.cnr.cn/live/wx32gxjtgb/playlist.m3u8
+浙江交通之声     https://satellitepull.cnr.cn/live/wxzjjtgb/playlist.m3u8
+四川交通广播     https://satellitepull.cnr.cn/live/wxscjtgb/playlist.m3u8
+
+================================================================
+三、蜻蜓 FM（5 个）
+格式：https://ls.qingting.fm/live/<id>.m3u8
+================================================================
+
+北京新闻广播     https://ls.qingting.fm/live/339.m3u8
+北京交通广播     https://ls.qingting.fm/live/336.m3u8
+北京音乐广播     https://ls.qingting.fm/live/332.m3u8
+北京文艺广播     https://ls.qingting.fm/live/333.m3u8
+黑龙江高校广播   https://ls.qingting.fm/live/345.m3u8
+
+================================================================
+四、北京广播网（5 个）
+格式：https://brtv-radiolive.rbc.cn/alive/fm<频率>.m3u8
+================================================================
+
+北京新闻广播     https://brtv-radiolive.rbc.cn/alive/fm945.m3u8
+北京城市广播     https://brtv-radiolive.rbc.cn/alive/fm1073.m3u8
+北京音乐广播     https://brtv-radiolive.rbc.cn/alive/fm974.m3u8
+北京交通广播     https://brtv-radiolive.rbc.cn/alive/fm1006.m3u8
+北京文艺广播     https://brtv-radiolive.rbc.cn/alive/fm1039.m3u8
+
+================================================================
+五、CRI 国际台（5 个）
+格式：https://sk.cri.cn/<code>.m3u8
+================================================================
+
+环球资讯         https://sk.cri.cn/905.m3u8
+华语环球         https://sk.cri.cn/hyhq.m3u8
+南海之声         https://sk.cri.cn/nhzs.m3u8
+英语资讯         https://sk.cri.cn/am846.m3u8
+世界华声         https://sk.cri.cn/hxfh.m3u8
+
+================================================================
+【兼容性备注】
+- 央广 15 个：与现有中国之声同源，HTTPS + 简单相对分片路径，兼容性最有把握。
+- 卫星 11 个：主播放列表重定向到动态二级域名（带 wsSession 参数），
+  需播放器支持主播放列表重定向。代码层面 Audio.cpp 的 HLS 解析逻辑支持，
+  但需实机验证。
+- 蜻蜓 5 个：分片为 //ls-hw-ot.qtfm.cn/... 相对协议路径，且分片名含多组数字，
+  m3u8_findMediaSeqInURL() 可能匹配到错误序列，需实机验证。
+- 北京广播网 5 个：TS 分片，简单相对路径，兼容性较好。
+- CRI 5 个：分片为 .ts?txspiseq= 带查询参数，代码已识别 .ts?，需实机验证。
+
+【接入内置目录注意事项】
+1. 保留现有「中国之声」URL 不变（收藏/最近记录按 URL 哈希存储，改地址会丢收藏）。
+2. 新增内置条目后 RADIO_CATALOG_VERSION 需 +1 才会刷新设备端目录
+   （会清空一次 radio 命名空间的收藏）。
+3. RADIO_CATALOG_COUNT 变大后 FavIDsV2 校验自动放宽，无风险。
+4. Network.cpp 旧 /api/radio?action=list 接口用 radioCatalog[i].group 配
+   radioStationCount()（含自定义条目）存在索引越界隐患，扩容前建议修复。
